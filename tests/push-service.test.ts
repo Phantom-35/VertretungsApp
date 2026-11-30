@@ -1,6 +1,6 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { runPushCheck } from "@/lib/push/check";
 import type { PushPayload } from "@/lib/push/message";
 import { createSender, isAllowedEndpoint, subscriberId, type SendResult } from "@/lib/push/sender";
@@ -679,7 +679,7 @@ describe("web push delivery", () => {
   it("sends an encrypted notification the device can decrypt", async () => {
     const service = await startFakePushService(201);
     const { device, authSecret, subscription: sub } = deviceSubscription(`${service.url}/push/abc`);
-    const vapid = { ...webpush.generateVAPIDKeys(), subject: "https://kag.example" };
+    const vapid = { ...generateVAPIDKeys(), subject: "https://kag.example" };
     const payload = { title: "5A · Morgen 3. Std.", body: "Entfall · ABC", url: "/?day=2026-10-09" };
 
     try {
@@ -702,7 +702,7 @@ describe("web push delivery", () => {
     const service = await startFakePushService(410);
     const { subscription: sub } = deviceSubscription(`${service.url}/push/old`);
     try {
-      const send = createSender({ ...webpush.generateVAPIDKeys(), subject: "https://kag.example" });
+      const send = createSender({ ...generateVAPIDKeys(), subject: "https://kag.example" });
       expect(await send(sub, { title: "t", body: "b", url: "/" })).toBe("gone");
     } finally {
       await service.close();
@@ -714,7 +714,7 @@ describe("web push delivery", () => {
     const { subscription: sub } = deviceSubscription(`${service.url}/push/x`);
     const reasons: string[] = [];
     try {
-      const send = createSender({ ...webpush.generateVAPIDKeys(), subject: "https://kag.example" });
+      const send = createSender({ ...generateVAPIDKeys(), subject: "https://kag.example" });
       expect(await send(sub, { title: "t", body: "b", url: "/" }, (reason) => reasons.push(reason))).toBe("failed");
     } finally {
       await service.close();
@@ -726,7 +726,7 @@ describe("web push delivery", () => {
     const service = await startFakePushService(400, JSON.stringify({ reason: "BadDeviceToken" }));
     const { subscription: sub } = deviceSubscription(`${service.url}/push/x`);
     try {
-      const send = createSender({ ...webpush.generateVAPIDKeys(), subject: "https://kag.example" });
+      const send = createSender({ ...generateVAPIDKeys(), subject: "https://kag.example" });
       expect(await send(sub, { title: "t", body: "b", url: "/" })).toBe("gone");
     } finally {
       await service.close();
@@ -738,7 +738,7 @@ describe("web push delivery", () => {
     const { subscription: sub } = deviceSubscription(`${service.url}/push/x`);
     const reasons: string[] = [];
     try {
-      const keys = webpush.generateVAPIDKeys();
+      const keys = generateVAPIDKeys();
       const send = createSender({ ...keys, privateKey: keys.privateKey.slice(0, 20), subject: "https://kag.example" });
       expect(await send(sub, { title: "t", body: "b", url: "/" }, (reason) => reasons.push(reason))).toBe("failed");
     } finally {
@@ -750,7 +750,7 @@ describe("web push delivery", () => {
 
   it("refuses to send anywhere but a push service", async () => {
     vi.stubEnv("PUSH_ALLOW_ANY_ENDPOINT", "");
-    const send = createSender({ ...webpush.generateVAPIDKeys(), subject: "https://kag.example" });
+    const send = createSender({ ...generateVAPIDKeys(), subject: "https://kag.example" });
     const { subscription: sub } = deviceSubscription("https://127.0.0.1:1/internal");
     expect(await send(sub, { title: "t", body: "b", url: "/" })).toBe("gone");
   });

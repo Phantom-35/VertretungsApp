@@ -6,7 +6,10 @@ async function load(type: "navigate" | "reload", reloadedAgoMs: number | null) {
   const storage = new Map<string, string>();
   if (reloadedAgoMs !== null) storage.set("kag:update-reload", String(Date.now() - reloadedAgoMs));
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null });
-  vi.stubGlobal("performance", { getEntriesByType: () => [{ type }] });
+  vi.stubGlobal("performance", {
+    now: performance.now.bind(performance),
+    getEntriesByType: () => [{ type }],
+  });
   vi.stubGlobal("window", { matchMedia: () => ({ matches: false }), navigator: {} });
   vi.stubGlobal("navigator", {});
   const { countAs } = await import("@/components/UsageStats");

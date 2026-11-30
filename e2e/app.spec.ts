@@ -1495,7 +1495,9 @@ test("shares the day's changes", async ({ page, context }) => {
   await desktop.getByRole("tab").nth(1).click();
   await desktop.getByRole("button", { name: "Teilen" }).click();
   await expect(desktop.getByText("Kopiert")).toBeVisible();
-  const copied = await desktop.evaluate(() => navigator.clipboard.readText());
+  const clipboardText = await desktop.evaluate(() => navigator.clipboard.readText());
+  // The system clipboard uses CRLF on Windows.
+  const copied = clipboardText.replace(/\r\n/g, "\n");
   expect(copied).toMatch(/^📋 \*Vertretungsplan 5A\*\nMorgen, Freitag, 09\.10\. · \d+ Änderung/);
   // Only the app's own address (at this class), so whoever gets it can find the plan.
   expect(copied.match(/https?:\/\/\S+/g)).toEqual([`${new URL(desktop.url()).origin}/?klasse=5A`]);

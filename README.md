@@ -128,7 +128,7 @@ der Schulseite und an Redis, und so steht es in der Datenschutzerklärung. Wer d
    App sendet dann nichts, merkt sich aber, dass die Prüfung läuft.
 
 **Ersatz-Zeitplan über GitHub:** `.github/workflows/push-check.yml` ruft die Prüfung
-ebenfalls auf (werktags alle 10 Minuten, am Wochenende alle 30), wenn in GitHub unter
+ebenfalls per GET auf (werktags alle 10 Minuten, am Wochenende alle 30), wenn in GitHub unter
 *Settings → Secrets and variables → Actions* die Variable `APP_URL` und das Secret
 `CRON_SECRET` gesetzt sind. GitHub startet solche Läufe oft verspätet; neben
 cron-job.org ist er nicht nötig. Doppelte Aufrufe schaden nicht, die Prüfung ist
@@ -194,6 +194,13 @@ GitHub-Secrets und cron-job.org, niemals im Repository.
   `/browser`.
 
 ## Entwickeln und prüfen
+
+Die Tests benötigen Node.js ab Version 22.12 innerhalb der 22er-Reihe (wie in der CI)
+oder eine neuere unterstützte LTS-Version. Die Push-Tests benötigen außerdem OpenSSL
+für ein lokales Testzertifikat. Unter Windows finden sie auch OpenSSL aus Git for
+Windows im Standard-Installationsordner. Für die Browser-Tests nach der npm-Installation
+einmal `npx playwright install chromium` ausführen und nach einem Playwright-Update
+bei Bedarf wiederholen.
 
 ```bash
 npm install

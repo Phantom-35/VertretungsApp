@@ -1,9 +1,9 @@
 import { defineConfig } from "@playwright/test";
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { APP_PORT, CRON_SECRET, FIXTURE_PORT, PUSH_TEST_NOW } from "./e2e/constants";
 
 // Fresh keys per run; the app hands out the public one via /api/push/config.
-const VAPID = webpush.generateVAPIDKeys();
+const VAPID = generateVAPIDKeys();
 
 /**
  * Browser tests against the production build (`npm run build` first) with the

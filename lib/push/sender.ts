@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 import type { PushPayload } from "@/lib/push/message";
 import type { PushSubscriptionData } from "@/lib/push/store";
 
@@ -95,7 +95,7 @@ export function createSender(vapid: VapidConfig): SendPush {
       return "gone";
     }
     try {
-      await webpush.sendNotification(subscription, JSON.stringify(payload), {
+      await sendNotification(subscription, JSON.stringify(payload), {
         vapidDetails: vapid,
         TTL: TTL_SECONDS,
         urgency: "high",
