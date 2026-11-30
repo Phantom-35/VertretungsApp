@@ -12,7 +12,7 @@ import {
   type EntryKind,
 } from "@/lib/entries";
 import type { SubstitutionEntry } from "@/lib/types";
-import { planEntryTarget } from "@/lib/plan-target";
+import { planEntryTarget, planSlotTarget } from "@/lib/plan-target";
 
 type SubstitutionCardProps = {
   entry: SubstitutionEntry;
@@ -196,6 +196,7 @@ export function SubstitutionCard({
       tabIndex={-1}
       data-plan-entry={planEntryTarget(entry)}
       data-plan-date={entry.date}
+      data-plan-slot={planSlotTarget(entry)}
       data-new-entry={isNew || undefined}
       // Over: grey and flat instead of faded, so the text keeps its contrast.
       className={`flex border bg-[linear-gradient(180deg,var(--entry-from),var(--entry-to))] transition-[filter,box-shadow,border-color] duration-700 ${

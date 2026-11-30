@@ -11,7 +11,7 @@ import {
 } from "@/lib/entries";
 import { formatShortDate, relativeDayLabel } from "@/lib/format";
 import { entryKey, type KeyedEntry } from "@/lib/seen";
-import { planEntryTarget } from "@/lib/plan-target";
+import { notificationEntryUrl } from "@/lib/plan-target";
 import { entrySymbol, lessonLabel, teacherLabel } from "@/lib/share";
 import {
   EVENING_SUMMARY_TIMES,
@@ -212,7 +212,7 @@ export function buildNotification(
 ): PushPayload {
   const first = changes[0].entry;
   const target = changes.slice(0, MAX_LINES).find((change) => change.kind !== "removed")?.entry;
-  const url = target ? `/?day=${target.date}&eintrag=${planEntryTarget(target)}` : `/?day=${first.date}`;
+  const url = target ? notificationEntryUrl(target) : `/?day=${first.date}`;
 
   if (changes.length === 1) {
     return {
@@ -327,7 +327,7 @@ export function buildSummary(
   return {
     title: `${audience.schoolClass} · ${day}: ${own.length === 1 ? "1 Änderung" : `${own.length} Änderungen`}`,
     body: [...lines, ...(rest > 0 ? [`… und ${rest} weitere`] : [])].join("\n"),
-    url: `${url}&eintrag=${planEntryTarget(own[0])}`,
+    url: notificationEntryUrl(own[0]),
     tag,
     badgeCount: own.length,
     badgeMode: "set",

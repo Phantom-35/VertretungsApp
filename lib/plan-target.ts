@@ -1,8 +1,23 @@
 import { entryKey, type KeyedEntry } from "@/lib/seen";
+import { courseTeachers, timetableSlot } from "@/lib/entries";
 
 /** Stable across uploads that move a row to another page. No row text in the URL. */
 export function planEntryTarget(entry: KeyedEntry) {
-  const key = entryKey(entry);
+  return hashTarget(entryKey(entry));
+}
+
+/** A different row for the same timetable slot can replace the notified row. */
+export function planSlotTarget(entry: KeyedEntry) {
+  const slot = timetableSlot(entry);
+  const key = entry.className ? slot : `${slot}|${[...courseTeachers(entry)].sort().join(",")}`;
+  return hashTarget(key);
+}
+
+export function notificationEntryUrl(entry: KeyedEntry) {
+  return `/?day=${entry.date}&eintrag=${planEntryTarget(entry)}&stunde=${planSlotTarget(entry)}`;
+}
+
+function hashTarget(key: string) {
   let first = 0x811c9dc5;
   let second = 0x9e3779b9;
   for (let index = 0; index < key.length; index += 1) {

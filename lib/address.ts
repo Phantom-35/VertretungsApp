@@ -6,9 +6,15 @@
  */
 import { isPlanEntryTarget } from "@/lib/plan-target";
 
-type AddressRequest = { day: string | null; target: string | null; schoolClass: string | null; settings: string | null };
+type AddressRequest = {
+  day: string | null;
+  target: string | null;
+  slot: string | null;
+  schoolClass: string | null;
+  settings: string | null;
+};
 
-const KEYS = ["day", "eintrag", "klasse", "einstellungen"] as const;
+const KEYS = ["day", "eintrag", "stunde", "klasse", "einstellungen"] as const;
 
 let taken: AddressRequest | null = null;
 
@@ -23,7 +29,12 @@ export function targetFromUrl(url: string) {
   return isPlanEntryTarget(target) ? target : null;
 }
 
-const NONE: AddressRequest = { day: null, target: null, schoolClass: null, settings: null };
+export function slotFromUrl(url: string) {
+  const slot = new URL(url, "http://localhost").searchParams.get("stunde");
+  return isPlanEntryTarget(slot) ? slot : null;
+}
+
+const NONE: AddressRequest = { day: null, target: null, slot: null, schoolClass: null, settings: null };
 
 /**
  * The request of this opening: read anew whenever the address carries one
@@ -36,10 +47,12 @@ export function addressRequest(): AddressRequest {
   if (KEYS.some((key) => params.has(key))) {
     const day = dayFromUrl(window.location.href);
     const target = targetFromUrl(window.location.href);
+    const slot = slotFromUrl(window.location.href);
     const schoolClass = params.get("klasse");
     const settings = params.get("einstellungen");
-    if (!taken || taken.day !== day || taken.target !== target || taken.schoolClass !== schoolClass || taken.settings !== settings) {
-      taken = { day, target, schoolClass, settings };
+    if (!taken || taken.day !== day || taken.target !== target || taken.slot !== slot
+      || taken.schoolClass !== schoolClass || taken.settings !== settings) {
+      taken = { day, target, slot, schoolClass, settings };
     }
   }
   return taken ?? NONE;

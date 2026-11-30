@@ -1,7 +1,7 @@
 import { createECDH, randomBytes, type ECDH } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { entryAppliesToClass } from "../lib/entries";
-import { planEntryTarget } from "../lib/plan-target";
+import { notificationEntryUrl, planEntryTarget } from "../lib/plan-target";
 import type { SubstitutionPayload } from "../lib/types";
 import { startFakePushService, type ReceivedPush } from "../tests/fake-push-service";
 import { APP_PORT, CRON_SECRET, FIXTURE_URL } from "./constants";
@@ -145,7 +145,7 @@ test("notifies the right devices about changes, also a second upload", async ({ 
     expect(read(phone, change)).toEqual({
       title: "5A · Morgen 3.–4. Std.",
       body: "❌ Entfall statt Vertretung · SVA",
-      url: expect.stringMatching(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}$/),
+      url: expect.stringMatching(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}&stunde=[a-f0-9]{16}$/),
       badgeCount: 1,
     });
     // Nothing for 7B, and nothing twice.
@@ -307,7 +307,7 @@ test("notifies only about the chosen kinds, and sends the evening summary", asyn
     const [, , summary] = await waitForPushes(service.received, "/choices", 3);
     const fiveA = read(phone, summary);
     expect(fiveA.title).toMatch(/^5A · Morgen: \d+ Änderung/);
-    expect(fiveA.url).toMatch(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}$/);
+    expect(fiveA.url).toMatch(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}&stunde=[a-f0-9]{16}$/);
     expect(fiveA.body).toContain("❌ 3.–4. Std.: Entfall · SVA");
     expect(await check(request, "2026-10-08T19:35:00+02:00")).toMatchObject({ summaries: 0 });
   } finally {
@@ -400,11 +400,53 @@ test("targets the exact push card on launch and in an open app", async ({ page, 
   const missing = page.waitForResponse((r) => r.url().includes("/api/substitution?force=1"));
   await open(`/?day=${entry.date}&eintrag=0000000000000000`);
   await missing;
+  const missingNotice = page.getByRole("dialog", { name: "Eintrag nicht mehr im Plan" });
+  await expect(missingNotice).toBeVisible();
+  await expect(missingNotice.getByRole("button", { name: "Zur Änderung" })).toHaveCount(0);
+  await missingNotice.getByRole("button", { name: "Alles klar" }).click();
+  await expect(missingNotice).toBeHidden();
   await expect(page.getByRole("tab", { selected: true })).toContainText("Morgen");
   await expect(page.locator(`article[data-plan-entry="${target}"]`)).not.toBeFocused();
   await open(url);
   await expect(page.locator(`article[data-plan-entry="${target}"]`)).toBeFocused();
 });
+
+test("asks before jumping to the new version of an old push entry", async ({ page, request }) => {
+  const plan = (await (await request.get("/api/substitution")).json()) as SubstitutionPayload;
+  const current = plan.entries.find((row) => row.date === "2026-10-09" && entryAppliesToClass(row.className, "5A"))!;
+  const old = { ...current, room: "alter Raum" };
+  await page.clock.setFixedTime(new Date("2026-10-08T08:00:00+02:00"));
+  await page.addInitScript(() => localStorage.setItem("kag:selected-class", "5A"));
+  await page.goto(notificationEntryUrl(old));
+  const dialog = page.getByRole("dialog", { name: "Vertretung geändert" });
+  await expect(dialog).toBeVisible();
+  const card = page.locator(`article[data-plan-entry="${planEntryTarget(current)}"]`);
+  await expect(card).not.toBeFocused();
+  await dialog.getByRole("button", { name: "Zur Änderung" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&](eintrag|stunde)=/);
+});
+
+for (const situation of ["an outdated copy", "two possible replacements"] as const) {
+  test(`does not offer a push jump with ${situation}`, async ({ page, request }) => {
+    const plan = (await (await request.get("/api/substitution")).json()) as SubstitutionPayload;
+    const current = plan.entries.find((row) => row.date === "2026-10-09" && entryAppliesToClass(row.className, "5A"))!;
+    const old = { ...current, room: "alter Raum" };
+    const uncertain = situation === "an outdated copy"
+      ? { ...plan, stale: true }
+      : { ...plan, entries: [...plan.entries, { ...current, room: "zweiter Raum" }] };
+    await page.clock.setFixedTime(new Date("2026-10-08T08:00:00+02:00"));
+    await page.addInitScript(() => localStorage.setItem("kag:selected-class", "5A"));
+    await page.route((url) => url.pathname === "/api/substitution", (route) => route.fulfill({ json: uncertain }));
+    await page.goto(notificationEntryUrl(old));
+    const dialog = page.getByRole("dialog", { name: "Eintrag nicht sicher gefunden" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Zur Änderung" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Alles klar" }).click();
+    await expect(dialog).toBeHidden();
+  });
+}
 
 test("does not jump after the user takes over while a push target is loading", async ({ page, request }) => {
   const plan = (await (await request.get("/api/substitution")).json()) as SubstitutionPayload;

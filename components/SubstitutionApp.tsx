@@ -18,6 +18,7 @@ import { InstallReminder } from "@/components/InstallReminder";
 import { RoomPlanIntro } from "@/components/RoomPlanIntro";
 import { RoomPlanSheet } from "@/components/RoomPlanSheet";
 import { NotificationSettings } from "@/components/NotificationSettings";
+import { NotificationPlanNotice } from "@/components/NotificationPlanNotice";
 import { Onboarding } from "@/components/Onboarding";
 import { TeacherHint } from "@/components/TeacherFilter";
 import { SettingsSheet, type SettingsFocus } from "@/components/SettingsSheet";
@@ -43,7 +44,7 @@ import {
   normalizeTeacher,
 } from "@/lib/entries";
 import { formatAge, formatPlanDateLabel, formatShortDate, formatTimestamp, formatWeekday, isPastDate } from "@/lib/format";
-import { addressRequest, clearAddressRequest, dayFromUrl, targetFromUrl } from "@/lib/address";
+import { addressRequest, clearAddressRequest, dayFromUrl, slotFromUrl, targetFromUrl } from "@/lib/address";
 import { freeUntil, holidayBreakAt, nextSchoolDay, publicHolidayName } from "@/lib/holidays";
 import { firstKnownRoom } from "@/lib/rooms";
 import { entryKey, findNewKeys } from "@/lib/seen";
@@ -405,34 +406,41 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
     ? findNewKeys(seenBaseline, visibleEntries, acknowledgedNew)
     : new Set<string>();
   const { listRef, jumpToNew } = useNewEntryJump(`${selectedClass}:${selectedDate}`);
-  const { queue: queueNotification, cancel: cancelNotification } = useNotificationJump(
-    forceRefresh, selectedDate, Boolean(selectedClass && !viewedClass && !holidayMode && !showsPendingDay),
+  const {
+    queue: queueNotification, cancel: cancelNotification, notice: planNotice,
+    dismiss: dismissPlanNotice, openReplacement,
+  } = useNotificationJump(
+    forceRefresh,
+    selectedDate,
+    Boolean(selectedClass && !viewedClass),
+    Boolean(data?.success && !data.stale && !data.error && !fromDevice && !connectionError && !showsPendingDay),
   );
   useEffect(() => {
-    const { day, target } = addressRequest();
+    const { day, target, slot } = addressRequest();
     if (day && target) {
       setViewedClass(null);
-      queueNotification({ day, target });
+      queueNotification({ day, target, slot });
     }
     const onMessage = (event: MessageEvent) => {
       const message = event.data as { type?: string; url?: string } | null;
       if (message?.type !== "open-url" || !message.url) return;
       const day = dayFromUrl(message.url);
       cancelNotification();
+      dismissPlanNotice();
       if (!day) return;
       chooseDate(day);
       const target = targetFromUrl(message.url);
       if (target) {
         setViewedClass(null);
         setSettingsOpen(false);
-        queueNotification({ day, target });
+        queueNotification({ day, target, slot: slotFromUrl(message.url) });
       } else {
         void forceRefresh();
       }
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
-  }, [cancelNotification, chooseDate, forceRefresh, queueNotification, setViewedClass]);
+  }, [cancelNotification, chooseDate, dismissPlanNotice, forceRefresh, queueNotification, setViewedClass]);
   // Other days with something new: a small dot on their tab.
   const newDates = new Set(
     settings.showNewBadges && selectedClass
@@ -807,6 +815,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
         }}
       />
       <RoomPlanSheet myClass={myClass ?? null} />
+      {planNotice ? <NotificationPlanNotice notice={planNotice} onClose={dismissPlanNotice} onJump={openReplacement} /> : null}
       <RoomPlanIntro ready={showRoomPlanIntro} exampleRoom={exampleRoom} />
       {!onboarding.done ? (
         <Onboarding

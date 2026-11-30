@@ -19,7 +19,10 @@ nennt die aktive Notlösung unter `notes` (`lib/scraper.ts`, `lib/source-switch.
 
 **Adresse beim Öffnen** (`lib/address.ts`): `?day=2026-11-02` (aus einer Benachrichtigung)
 zeigt diesen Tag. Ist eine konkrete Änderung verlinkt, springt die App nach dem Laden
-zur passenden Karte, sofern sie noch im Plan steht. Ein Tipp auf „neu“ springt zur
+zur passenden Karte, sofern sie noch im Plan steht. Bei einem älteren Link erklärt ein Hinweis,
+ob der Eintrag fehlt oder nicht sicher geprüft werden kann. Gibt es für dieselbe Stunde genau
+einen passenden aktuellen Eintrag, bietet der Hinweis einen Sprung dorthin an.
+Ein Tipp auf „neu“ springt zur
 nächsten neuen Karte außerhalb des sichtbaren Bereichs.
 `?klasse=7B` (Link aus einem geteilten Plan) zeigt die Klasse – ohne
 eigene Klasse wird sie zur eigenen, sonst nur angesehen –, `?einstellungen=teilen` öffnet

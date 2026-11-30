@@ -487,7 +487,7 @@ describe("morning summary in the check", () => {
     expect(await runPushCheck({ store, send, loadPlan, now: MORNING })).toMatchObject({ summaries: 1 });
     expect(sent.map((item) => item.endpoint)).toEqual([wants.endpoint]);
     expect(sent[0].payload).toMatchObject({
-      title: "5A · Heute: 1 Änderung", url: expect.stringMatching(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}$/),
+      title: "5A · Heute: 1 Änderung", url: expect.stringMatching(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}&stunde=[a-f0-9]{16}$/),
     });
 
     // Later the same morning: not again.

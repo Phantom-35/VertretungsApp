@@ -228,7 +228,7 @@ describe("notification text", () => {
     expect(buildNotification("5A", changes, MORNING)).toEqual({
       title: "5A · Morgen 3.–4. Std.",
       body: "❌ Entfall · ABC",
-      url: `/?day=2026-10-09&eintrag=${planEntryTarget(changes[0].entry)}`,
+      url: notificationEntryUrl(changes[0].entry),
       badgeCount: 1,
     });
   });
@@ -296,7 +296,7 @@ describe("notification text", () => {
       "❌ Mo., 12.10. 4. Std.: Entfall · ABC",
       "… und 2 weitere",
     ]);
-    expect(notification.url).toBe(`/?day=2026-10-08&eintrag=${planEntryTarget(added[0])}`);
+    expect(notification.url).toBe(notificationEntryUrl(added[0]));
     expect(notification.badgeCount).toBe(6);
   });
 
@@ -390,7 +390,7 @@ describe("evening summary", () => {
     expect(buildSummary(audience, entries, "2026-10-09", EVENING)).toEqual({
       title: "5A · Morgen: 2 Änderungen",
       body: "❌ 1. Std.: Entfall · ABC\n🔄 5. Std.: Vertretung · ABC → DEF",
-      url: `/?day=2026-10-09&eintrag=${planEntryTarget(entries[1])}`,
+      url: notificationEntryUrl(entries[1]),
       tag: "kag-summary-evening-2026-10-09",
       badgeCount: 2,
       badgeMode: "set",
@@ -456,4 +456,4 @@ describe("changes of the same lesson in other words", () => {
     expect(bodies([vertretung("3")], [vertretung("3", "GHI")])).toEqual(["🔄 Vertretung geändert · ABC → GHI"]);
   });
 });
-import { planEntryTarget } from "@/lib/plan-target";
+import { notificationEntryUrl } from "@/lib/plan-target";

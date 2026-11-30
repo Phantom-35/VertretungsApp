@@ -30,22 +30,43 @@ export function useNewEntryJump(scope: string) {
   return { listRef, jumpToNew };
 }
 
-export type PlanJump = { day: string; target: string };
+export type PlanJump = { day: string; target: string; slot: string | null };
+
+export type NotificationNotice =
+  | { kind: "changed"; day: string; slot: string; target: string }
+  | { kind: "missing" | "uncertain" };
+
+function visibleCards(selector: string) {
+  return Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((item) =>
+    item.getClientRects().length > 0 && getComputedStyle(item).visibility === "visible",
+  );
+}
+
+function slotCards(day: string, slot: string) {
+  const cards = visibleCards(`[data-plan-slot="${slot}"][data-plan-date="${day}"]`);
+  // Some Untis uploads repeat the same row on two pages.
+  return [...new Map(cards.map((card) => [card.dataset.planEntry, card])).values()];
+}
 
 /** A notification can scroll once, after its refresh, unless the user has taken over. */
-export function useNotificationJump(refresh: () => Promise<void>, day: string | null, canJump: boolean) {
+export function useNotificationJump(
+  refresh: () => Promise<void>, day: string | null, ownPlan: boolean, canVerify: boolean,
+) {
   const sequence = useRef(0);
-  const [request, setRequest] = useState<(PlanJump & { token: number }) | null>(null);
+  const [request, setRequest] = useState<(PlanJump & { token: number; late: boolean }) | null>(null);
+  const [notice, setNotice] = useState<NotificationNotice | null>(null);
+  const dismiss = useCallback(() => setNotice(null), []);
   const cancel = useCallback(() => { sequence.current += 1; }, []);
   const queue = useCallback((jump: PlanJump) => {
+    dismiss();
     const token = ++sequence.current;
     const started = performance.now();
     void refresh().then(() => {
-      if (token === sequence.current && performance.now() - started < 8_000) {
-        setRequest({ ...jump, token });
+      if (token === sequence.current) {
+        setRequest({ ...jump, token, late: performance.now() - started >= 8_000 });
       }
     }).catch(() => undefined);
-  }, [refresh]);
+  }, [dismiss, refresh]);
 
   useEffect(() => {
     const events = ["pointerdown", "touchmove", "wheel", "keydown"] as const;
@@ -61,17 +82,34 @@ export function useNotificationJump(refresh: () => Promise<void>, day: string | 
     const frame = requestAnimationFrame(() => {
       if (request.token !== sequence.current) return;
       cancel();
-      if (!canJump || request.day !== day || document.querySelector("dialog[open]")) return;
-      const cards = document.querySelectorAll<HTMLElement>(
-        `[data-plan-entry="${request.target}"][data-plan-date="${request.day}"]`,
-      );
-      const card = Array.from(cards).find((item) =>
-        item.getClientRects().length > 0 && getComputedStyle(item).visibility === "visible",
-      );
-      if (card) reveal(card);
+      if (!ownPlan || document.querySelector("dialog[open]")) return;
+      if (request.day === day) {
+        const [card] = visibleCards(`[data-plan-entry="${request.target}"][data-plan-date="${request.day}"]`);
+        if (card) {
+          if (!request.late) reveal(card);
+          return;
+        }
+      }
+      if (!canVerify) {
+        setNotice({ kind: "uncertain" });
+        return;
+      }
+      const matches = request.slot && request.day === day ? slotCards(day, request.slot) : [];
+      const target = matches[0]?.dataset.planEntry;
+      if (matches.length === 1 && target && request.slot) {
+        setNotice({ kind: "changed", day: request.day, slot: request.slot, target });
+      } else {
+        setNotice({ kind: matches.length > 1 ? "uncertain" : "missing" });
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [request, canJump, day, cancel]);
+  }, [request, ownPlan, canVerify, day, cancel]);
 
-  return { queue, cancel };
+  const openReplacement = () => {
+    if (notice?.kind !== "changed" || !ownPlan || !canVerify || notice.day !== day) return;
+    const matches = slotCards(notice.day, notice.slot);
+    if (matches.length === 1 && matches[0].dataset.planEntry === notice.target) reveal(matches[0]);
+  };
+
+  return { queue, cancel, notice, dismiss, openReplacement };
 }
