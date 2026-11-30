@@ -7,6 +7,7 @@ type DaySummaryProps = {
   entries: SubstitutionEntry[];
   /** Entries added or changed since the user last opened the app. */
   newCount: number;
+  onJumpToNew: () => void;
   /** Changes of other courses, filtered out by the teacher filter. */
   otherCourses: number;
   /** Whether those are currently shown anyway. */
@@ -21,6 +22,7 @@ type DaySummaryProps = {
 export function DaySummary({
   entries,
   newCount,
+  onJumpToNew,
   otherCourses,
   showingOtherCourses,
   onToggleOtherCourses,
@@ -46,9 +48,14 @@ export function DaySummary({
             </span>
           ) : null}
           {newCount > 0 ? (
-            <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white">
+            <button
+              type="button"
+              onClick={onJumpToNew}
+              aria-label={`${newCount} neu – zur nächsten neuen Änderung`}
+              className="tap-target rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white"
+            >
               {newCount} neu
-            </span>
+            </button>
           ) : null}
           {firstCancelled !== null ? (
             <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${kindStyles.cancelled}`}>

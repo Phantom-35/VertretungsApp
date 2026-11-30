@@ -217,6 +217,7 @@ const notificationStates: Partial<Record<string, string>> = {
   denied: "Blockiert",
   install: "Nur in der App",
   unsupported: "Nicht möglich",
+  retry: "Erneut prüfen",
 };
 
 /** A separate card further down the sheet. */

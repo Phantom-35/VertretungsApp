@@ -4,9 +4,11 @@
  * the settings ("?einstellungen=teilen", back from the notice to print). Read once per opening and then removed from the
  * address, so that a later reload (e.g. for a new version) does not ask again.
  */
-type AddressRequest = { day: string | null; schoolClass: string | null; settings: string | null };
+import { isPlanEntryTarget } from "@/lib/plan-target";
 
-const KEYS = ["day", "klasse", "einstellungen"] as const;
+type AddressRequest = { day: string | null; target: string | null; schoolClass: string | null; settings: string | null };
+
+const KEYS = ["day", "eintrag", "klasse", "einstellungen"] as const;
 
 let taken: AddressRequest | null = null;
 
@@ -16,7 +18,12 @@ export function dayFromUrl(url: string) {
   return day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
 
-const NONE: AddressRequest = { day: null, schoolClass: null, settings: null };
+export function targetFromUrl(url: string) {
+  const target = new URL(url, "http://localhost").searchParams.get("eintrag");
+  return isPlanEntryTarget(target) ? target : null;
+}
+
+const NONE: AddressRequest = { day: null, target: null, schoolClass: null, settings: null };
 
 /**
  * The request of this opening: read anew whenever the address carries one
@@ -28,10 +35,11 @@ export function addressRequest(): AddressRequest {
   const params = new URLSearchParams(window.location.search);
   if (KEYS.some((key) => params.has(key))) {
     const day = dayFromUrl(window.location.href);
+    const target = targetFromUrl(window.location.href);
     const schoolClass = params.get("klasse");
     const settings = params.get("einstellungen");
-    if (!taken || taken.day !== day || taken.schoolClass !== schoolClass || taken.settings !== settings) {
-      taken = { day, schoolClass, settings };
+    if (!taken || taken.day !== day || taken.target !== target || taken.schoolClass !== schoolClass || taken.settings !== settings) {
+      taken = { day, target, schoolClass, settings };
     }
   }
   return taken ?? NONE;

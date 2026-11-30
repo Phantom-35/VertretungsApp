@@ -1213,6 +1213,9 @@ test("marks changes that are new since the last visit", async ({ page }) => {
   await page.reload();
   await expect(page.getByText("Neu", { exact: true })).toHaveCount(unseen.length);
   await expect(page.getByText(`${unseen.length} neu`)).toBeVisible();
+  // Already visible: tapping the count must leave the viewport where it is.
+  await page.getByRole("button", { name: /zur nächsten neuen Änderung/ }).click();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 
   // Once they have been on screen for a few seconds, they fade out softly,
   // and stay away for this visit.
@@ -1221,6 +1224,25 @@ test("marks changes that are new since the last visit", async ({ page }) => {
   await page.getByRole("tab").nth(1).click();
   await page.getByRole("tab").nth(0).click();
   await expect(page.getByText("Neu", { exact: true })).toHaveCount(0);
+});
+
+test("jumps only to an off-screen new card after tapping the count", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 630 });
+  const fiveA = plan.entries.filter(
+    (entry) => entry.date === "2026-10-08" && entryAppliesToClass(entry.className, "5A"),
+  );
+  await page.addInitScript((seen) => {
+    localStorage.setItem("kag:selected-class", "5A");
+    localStorage.setItem("kag:seen-entries", JSON.stringify(seen));
+  }, plan.entries.filter((entry) => entry !== fiveA.at(-1)).map(entryKey));
+  await page.goto("/");
+  const card = page.locator("article[data-new-entry]");
+  await expect(card).toHaveCount(1);
+  await expect(card).not.toBeInViewport({ ratio: 1 });
+  await expect(card).not.toBeFocused();
+  await page.getByRole("button", { name: /zur nächsten neuen Änderung/ }).click();
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport();
 });
 
 test("switches between light and dark", async ({ page }) => {

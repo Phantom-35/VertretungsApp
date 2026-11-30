@@ -28,6 +28,7 @@ import {
 } from "@/lib/format";
 import type { HolidayBreak } from "@/lib/holidays";
 import { entryKey } from "@/lib/seen";
+import { useNewEntryJump } from "@/hooks/usePlanJump";
 import { buildShareText, classLink } from "@/lib/share";
 import { isLessonOver } from "@/lib/time";
 import type { PlanDay, SubstitutionEntry, SubstitutionPayload } from "@/lib/types";
@@ -504,6 +505,7 @@ function DayColumn({
   viewingOther,
 }: DesktopViewProps & { day: PlanDay; data: SubstitutionPayload; selectedClass: string }) {
   const { date } = day;
+  const { listRef, jumpToNew } = useNewEntryJump(`${selectedClass}:${date}`);
   // Entries without a readable date are shown on every day (as on phones).
   const isOnDay = (entry: { date: string }) => !entry.date || entry.date === date;
   const entries = shownEntries.filter(isOnDay);
@@ -580,6 +582,7 @@ function DayColumn({
           <DaySummary
             entries={entries}
             newCount={newKeys.size}
+            onJumpToNew={jumpToNew}
             otherCourses={otherCourses}
             showingOtherCourses={showOtherCourses}
             onToggleOtherCourses={onToggleOtherCourses}
@@ -587,7 +590,7 @@ function DayColumn({
             courses={isCourseClass(selectedClass)}
           />
           {entries.length > 0 ? (
-            <div className={compact ? "space-y-2.5" : "space-y-3"}>
+            <div ref={listRef} className={compact ? "space-y-2.5" : "space-y-3"}>
               {entries.map((entry, index) => (
                 <SubstitutionCard
                   key={cardKeys[index]}

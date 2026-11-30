@@ -24,6 +24,7 @@ import { SettingsSheet, type SettingsFocus } from "@/components/SettingsSheet";
 import { acknowledgeNewEntry, useAcknowledgedEntries, useSeenBaseline } from "@/hooks/useNewEntries";
 import { useNow, useOpened } from "@/hooks/useNow";
 import { useOnboarding } from "@/hooks/useOnboarding";
+import { useNewEntryJump, useNotificationJump } from "@/hooks/usePlanJump";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { useMyClass, useViewedClass } from "@/hooks/useSelectedClass";
 import { useSettings } from "@/hooks/useSettings";
@@ -42,7 +43,7 @@ import {
   normalizeTeacher,
 } from "@/lib/entries";
 import { formatAge, formatPlanDateLabel, formatShortDate, formatTimestamp, formatWeekday, isPastDate } from "@/lib/format";
-import { addressRequest, clearAddressRequest, dayFromUrl } from "@/lib/address";
+import { addressRequest, clearAddressRequest, dayFromUrl, targetFromUrl } from "@/lib/address";
 import { freeUntil, holidayBreakAt, nextSchoolDay, publicHolidayName } from "@/lib/holidays";
 import { firstKnownRoom } from "@/lib/rooms";
 import { entryKey, findNewKeys } from "@/lib/seen";
@@ -222,8 +223,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const linkDay = opened === null ? initialDay : addressDay;
   const requestedDate = chosenDate ?? (linkDayApplies ? linkDay : null);
 
-  // A notification tapped while the app is open: show its day. Opening the
-  // app also clears the number on its icon.
+  // Opening the app clears the number on its icon.
   useEffect(() => {
     const clearBadge = () => {
       if (document.visibilityState === "visible") {
@@ -232,23 +232,12 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
         window.caches?.delete("kag-badge").catch(() => undefined);
       }
     };
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; url?: string } | null;
-      const day = data?.type === "open-url" && data.url ? dayFromUrl(data.url) : null;
-      if (day) {
-        chooseDate(day);
-        // The announced change may not be in the copy on screen yet.
-        void forceRefresh();
-      }
-    };
     clearBadge();
     document.addEventListener("visibilitychange", clearBadge);
-    navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => {
       document.removeEventListener("visibilitychange", clearBadge);
-      navigator.serviceWorker?.removeEventListener("message", onMessage);
     };
-  }, [chooseDate, forceRefresh]);
+  }, []);
 
   const days = data?.days ?? [];
   const latestDate = days.at(-1)?.date ?? null;
@@ -415,6 +404,35 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const newKeys = settings.showNewBadges
     ? findNewKeys(seenBaseline, visibleEntries, acknowledgedNew)
     : new Set<string>();
+  const { listRef, jumpToNew } = useNewEntryJump(`${selectedClass}:${selectedDate}`);
+  const { queue: queueNotification, cancel: cancelNotification } = useNotificationJump(
+    forceRefresh, selectedDate, Boolean(selectedClass && !viewedClass && !holidayMode && !showsPendingDay),
+  );
+  useEffect(() => {
+    const { day, target } = addressRequest();
+    if (day && target) {
+      setViewedClass(null);
+      queueNotification({ day, target });
+    }
+    const onMessage = (event: MessageEvent) => {
+      const message = event.data as { type?: string; url?: string } | null;
+      if (message?.type !== "open-url" || !message.url) return;
+      const day = dayFromUrl(message.url);
+      cancelNotification();
+      if (!day) return;
+      chooseDate(day);
+      const target = targetFromUrl(message.url);
+      if (target) {
+        setViewedClass(null);
+        setSettingsOpen(false);
+        queueNotification({ day, target });
+      } else {
+        void forceRefresh();
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, [cancelNotification, chooseDate, forceRefresh, queueNotification, setViewedClass]);
   // Other days with something new: a small dot on their tab.
   const newDates = new Set(
     settings.showNewBadges && selectedClass
@@ -688,6 +706,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 <DaySummary
                   entries={visibleEntries}
                   newCount={newKeys.size}
+                  onJumpToNew={jumpToNew}
                   otherCourses={otherCourseCount}
                   showingOtherCourses={showOtherCourses}
                   onToggleOtherCourses={() => setShowOtherCourses((value) => !value)}
@@ -699,7 +718,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
               {!holidayMode && !showsPendingDay && data && selectedClass ? (
                 visibleEntries.length > 0 ? (
                   // Many changes (e.g. the upper school): smaller cards, closer together.
-                  <div className={compactCards ? "space-y-2.5" : "space-y-4"}>
+                  <div ref={listRef} className={compactCards ? "space-y-2.5" : "space-y-4"}>
                     {visibleEntries.map((entry, index) => (
                       <SubstitutionCard
                         key={cardKeys[index]}

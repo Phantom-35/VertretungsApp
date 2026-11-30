@@ -18,7 +18,10 @@ dem Betreiber über `FEEDBACK_WEBHOOK_URL` (sonst `ALERT_WEBHOOK_URL`); `/api/he
 nennt die aktive Notlösung unter `notes` (`lib/scraper.ts`, `lib/source-switch.ts`).
 
 **Adresse beim Öffnen** (`lib/address.ts`): `?day=2026-11-02` (aus einer Benachrichtigung)
-zeigt diesen Tag, `?klasse=7B` (Link aus einem geteilten Plan) zeigt die Klasse – ohne
+zeigt diesen Tag. Ist eine konkrete Änderung verlinkt, springt die App nach dem Laden
+zur passenden Karte, sofern sie noch im Plan steht. Ein Tipp auf „neu“ springt zur
+nächsten neuen Karte außerhalb des sichtbaren Bereichs.
+`?klasse=7B` (Link aus einem geteilten Plan) zeigt die Klasse – ohne
 eigene Klasse wird sie zur eigenen, sonst nur angesehen –, `?einstellungen=teilen` öffnet
 die Einstellungen beim QR-Code. Die App liest das einmal und nimmt es dann aus der Adresse,
 damit ein Neuladen nicht wieder darauf springt. Eine nur angesehene Klasse gilt bis die App

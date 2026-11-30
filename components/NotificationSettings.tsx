@@ -14,7 +14,7 @@ function allowAgainHint() {
   if (platform === "android") {
     return isStandalone()
       ? "Android: lange auf das App-Symbol tippen → App-Info → Benachrichtigungen"
-      : "Android: Schloss-Symbol neben der Adresse → Berechtigungen → Benachrichtigungen";
+      : "Android: Symbol links neben der Adresse → Berechtigungen → Benachrichtigungen. Prüfe auch, ob dein Handy Mitteilungen für den Browser erlaubt";
   }
   return "Computer: Schloss-Symbol neben der Adresse → Benachrichtigungen erlauben";
 }
@@ -70,6 +70,14 @@ export function NotificationSettings({ push, schoolClass, teachers, onOpenSettin
       break;
     case "unsupported":
       description = "Dieser Browser kann keine Benachrichtigungen empfangen.";
+      break;
+    case "retry":
+      description = "Benachrichtigungen konnten gerade nicht geprüft werden.";
+      actions = (
+        <button type="button" onClick={() => onOpenSettings("notifications")} className={`${buttonClass} border border-line bg-surface text-accent-strong`}>
+          Hilfe
+        </button>
+      );
       break;
     case "denied":
       // Short as well; where to allow them again only on request.
@@ -204,7 +212,7 @@ export function NotificationControls({
   schoolClass,
   teachers,
 }: Pick<NotificationSettingsProps, "push" | "schoolClass" | "teachers">) {
-  const { status, busy, message, enable, disable, sendTest } = push;
+  const { status, busy, message, enable, disable, sendTest, retry } = push;
   if (status === "checking" || status === "unavailable") {
     return null;
   }
@@ -257,6 +265,14 @@ export function NotificationControls({
     case "denied":
       text =
         `Blockiert. Erlaube sie in den Einstellungen des Geräts (${allowAgainHint()}).`;
+      break;
+    case "retry":
+      text = "Die Prüfung hat gerade nicht geklappt. Prüfe deine Internetverbindung und versuche es erneut.";
+      actions = (
+        <button type="button" onClick={retry} className={`${buttonClass} border border-line bg-surface text-accent-strong`}>
+          Erneut prüfen
+        </button>
+      );
       break;
     default:
       text = "Dieser Browser kann keine Benachrichtigungen empfangen.";

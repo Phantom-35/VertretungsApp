@@ -1,7 +1,10 @@
 import { createECDH, randomBytes, type ECDH } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { entryAppliesToClass } from "../lib/entries";
+import { planEntryTarget } from "../lib/plan-target";
+import type { SubstitutionPayload } from "../lib/types";
 import { startFakePushService, type ReceivedPush } from "../tests/fake-push-service";
-import { CRON_SECRET, FIXTURE_URL } from "./constants";
+import { APP_PORT, CRON_SECRET, FIXTURE_URL } from "./constants";
 
 // web-push's own encryption library, used here to read pushes like a phone.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -142,7 +145,7 @@ test("notifies the right devices about changes, also a second upload", async ({ 
     expect(read(phone, change)).toEqual({
       title: "5A · Morgen 3.–4. Std.",
       body: "❌ Entfall statt Vertretung · SVA",
-      url: "/?day=2026-10-09",
+      url: expect.stringMatching(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}$/),
       badgeCount: 1,
     });
     // Nothing for 7B, and nothing twice.
@@ -204,7 +207,7 @@ test("notifies the right devices about changes, also a second upload", async ({ 
 
     // Test button.
     await controls.getByRole("button", { name: "Testnachricht" }).click();
-    await expect(controls.getByText(/^Testnachricht kommt in/)).toBeVisible();
+    await expect(controls.getByText(/^Testnachricht eingeplant/)).toBeVisible();
     const [, , , testPush] = await waitForPushes(service.received, "/phone", 4);
     expect(read(phone, testPush).title).toBe("Testnachricht");
     // The hint fades out by itself after a few seconds and gives its space back.
@@ -304,7 +307,7 @@ test("notifies only about the chosen kinds, and sends the evening summary", asyn
     const [, , summary] = await waitForPushes(service.received, "/choices", 3);
     const fiveA = read(phone, summary);
     expect(fiveA.title).toMatch(/^5A · Morgen: \d+ Änderung/);
-    expect(fiveA.url).toBe("/?day=2026-10-09");
+    expect(fiveA.url).toMatch(/^\/\?day=2026-10-09&eintrag=[a-f0-9]{16}$/);
     expect(fiveA.body).toContain("❌ 3.–4. Std.: Entfall · SVA");
     expect(await check(request, "2026-10-08T19:35:00+02:00")).toMatchObject({ summaries: 0 });
   } finally {
@@ -380,6 +383,54 @@ test("opens the day a notification is about", async ({ page }) => {
   await expect(page.getByRole("tab", { selected: true })).toContainText("Morgen");
 });
 
+test("targets the exact push card on launch and in an open app", async ({ page, request }) => {
+  const plan = (await (await request.get("/api/substitution")).json()) as SubstitutionPayload;
+  const entry = plan.entries.find((row) => row.date === "2026-10-09" && entryAppliesToClass(row.className, "5A"))!;
+  const target = planEntryTarget(entry);
+  const url = `/?day=${entry.date}&eintrag=${target}`;
+  await page.clock.setFixedTime(new Date("2026-10-08T08:00:00+02:00"));
+  await page.addInitScript(() => localStorage.setItem("kag:selected-class", "5A"));
+  await page.goto(url);
+  await expect(page.locator(`article[data-plan-entry="${target}"]`)).toBeFocused();
+  await expect(page).not.toHaveURL(/eintrag=/);
+  await page.getByRole("tab", { name: /Heute/ }).click();
+  const open = (url: string) => page.evaluate((url) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "open-url", url } }));
+  }, url);
+  const missing = page.waitForResponse((r) => r.url().includes("/api/substitution?force=1"));
+  await open(`/?day=${entry.date}&eintrag=0000000000000000`);
+  await missing;
+  await expect(page.getByRole("tab", { selected: true })).toContainText("Morgen");
+  await expect(page.locator(`article[data-plan-entry="${target}"]`)).not.toBeFocused();
+  await open(url);
+  await expect(page.locator(`article[data-plan-entry="${target}"]`)).toBeFocused();
+});
+
+test("does not jump after the user takes over while a push target is loading", async ({ page, request }) => {
+  const plan = (await (await request.get("/api/substitution")).json()) as SubstitutionPayload;
+  const entry = plan.entries.find((row) => row.date === "2026-10-09" && entryAppliesToClass(row.className, "5A"))!;
+  const url = `/?day=${entry.date}&eintrag=${planEntryTarget(entry)}`;
+  await page.clock.setFixedTime(new Date("2026-10-08T08:00:00+02:00"));
+  await page.addInitScript(() => localStorage.setItem("kag:selected-class", "5A"));
+  let release!: () => void;
+  const refresh = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === "/api/substitution" && url.searchParams.has("force"), async (route) => {
+    await refresh;
+    await route.continue();
+  });
+  const pending = page.waitForRequest((request) => request.url().includes("/api/substitution?force=1"));
+  await page.goto(url);
+  await pending;
+  const card = page.locator(`article[data-plan-entry="${planEntryTarget(entry)}"]`);
+  await expect(card).toBeVisible();
+  const tab = page.getByRole("tab", { selected: true });
+  await tab.click();
+  release();
+  await expect(page.getByText("Aktuell", { exact: true })).toBeVisible();
+  await expect(tab).toBeFocused();
+  await expect(card).not.toBeFocused();
+});
+
 test("explains on an iPhone that the app must be on the home screen", async ({ browser }) => {
   const iphone = await browser.newContext({
     userAgent:
@@ -417,4 +468,43 @@ test("explains how to allow blocked notifications", async ({ page }) => {
   await expect(group.getByText(/Erlaube sie in den Einstellungen des Geräts/)).toContainText("Schloss-Symbol neben der Adresse");
   await group.getByRole("button", { name: "Schließen" }).click();
   await expect(group.getByText(/Schloss-Symbol/)).toHaveCount(0);
+});
+
+test("Android Chrome can enable push, schedule a test and recover an expired registration", async ({ browser }) => {
+  const android = await browser.newContext({
+    baseURL: `http://localhost:${APP_PORT}`,
+    userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const fake = await startFakePushService();
+  try {
+    const device = createDevice(`${fake.url}/android`);
+    await useDevice(android, device);
+    await android.addInitScript(() => {
+      localStorage.setItem("kag:onboarded", "1");
+      localStorage.setItem("kag:room-plan-intro", "1");
+      localStorage.setItem("kag:selected-class", "5A");
+    });
+    const page = await android.newPage();
+    await page.goto("/");
+    await page.getByRole("group", { name: "Benachrichtigungen", exact: true }).getByRole("button", { name: "Einschalten" }).click();
+    await waitForPushes(fake.received, "/android", 1);
+    await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+    await page.getByRole("dialog", { name: "Einstellungen" }).getByRole("button", { name: /^Benachrichtigungen/ }).click();
+    const controls = page.getByRole("group", { name: "Benachrichtigungen ein und aus" });
+    await controls.getByRole("button", { name: "Testnachricht" }).click();
+    await expect(controls.getByText(/^Testnachricht eingeplant/)).toBeVisible();
+    const [, testPush] = await waitForPushes(fake.received, "/android", 2);
+    expect(read(device, testPush).title).toBe("Testnachricht");
+    const removed = await android.request.post("/api/push/unsubscribe", { data: { endpoint: device.subscription.endpoint } });
+    expect(removed.ok()).toBe(true);
+    await controls.getByRole("button", { name: "Testnachricht" }).click();
+    await expect(controls.getByText(/Anmeldung ist abgelaufen/)).toBeVisible();
+    await expect(controls.getByRole("button", { name: "Einschalten" })).toBeVisible();
+  } finally {
+    await android.close();
+    await fake.close();
+  }
 });

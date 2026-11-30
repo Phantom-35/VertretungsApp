@@ -9,6 +9,8 @@ export type PushStatus =
   | "unavailable"
   /** This browser cannot receive web push. */
   | "unsupported"
+  /** The browser supports push but the current check could not finish. */
+  | "retry"
   /** iPhone/iPad: only works from the home-screen app. */
   | "install"
   | "denied"
@@ -134,13 +136,18 @@ export function usePushNotifications({
       }
     };
     const retryLater = () => {
+      if (cancelled) return;
+      if (attempt >= MAX_ATTEMPTS) {
+        update("retry");
+        return;
+      }
       window.addEventListener("online", retry, { once: true });
       retryTimer = window.setTimeout(retry, RETRY_MS);
     };
 
     (async () => {
       const config = (await fetch("/api/push/config")
-        .then((response) => response.json())
+        .then((response) => response.ok ? response.json() : null)
         .catch(() => null)) as { enabled: boolean; publicKey?: string } | null;
       if (!config) {
         // Not reachable right now: stays "checking" and tries again.
@@ -167,12 +174,7 @@ export function usePushNotifications({
         const subscription = await registration.pushManager.getSubscription();
         update(subscription && Notification.permission === "granted" ? "on" : "off");
       } catch {
-        // The service worker was too slow to start: try again a few times.
-        if (attempt < MAX_ATTEMPTS) {
-          retryLater();
-        } else {
-          update("unsupported");
-        }
+        retryLater();
       }
     })();
 
@@ -209,6 +211,8 @@ export function usePushNotifications({
         await subscription.unsubscribe().catch(() => undefined);
         setStatus("off");
         setMessage("Die Anmeldung war abgelaufen. Bitte Benachrichtigungen neu einschalten.");
+      } else if (!result.ok) {
+        throw new Error("Push-Einstellungen konnten nicht gespeichert werden.");
       }
     };
     let retryTimer: number | undefined;
@@ -253,7 +257,9 @@ export function usePushNotifications({
       if (Notification.permission === "denied") {
         setStatus("denied");
       } else {
-        setMessage("Benachrichtigungen wurden nicht erlaubt.");
+        setMessage(Notification.permission === "default"
+          ? "Die Erlaubnis fehlt noch. Tippe erneut auf Einschalten und bestätige die Frage des Browsers."
+          : "Die Anmeldung hat nicht geklappt. Prüfe deine Verbindung und versuche es erneut.");
       }
       return;
     }
@@ -319,12 +325,19 @@ export function usePushNotifications({
       const subscription = await (await serviceWorker()).pushManager.getSubscription();
       if (!subscription) {
         setStatus("off");
+        setMessage("Für dieses Gerät fehlt die Anmeldung. Tippe erneut auf Einschalten.");
         return;
       }
-      const { data } = await post("/api/push/test", { endpoint: subscription.endpoint });
+      const { data, status } = await post("/api/push/test", { endpoint: subscription.endpoint });
+      if (status === 404 || data.result === "unknown") {
+        await subscription.unsubscribe().catch(() => undefined);
+        setStatus("off");
+        setMessage("Die Anmeldung ist abgelaufen. Tippe erneut auf Einschalten.");
+        return;
+      }
       setMessage(
         data.result === "scheduled"
-          ? `Testnachricht kommt in ${data.delaySeconds ?? 10} Sekunden. Schließ ruhig die App – sie kommt trotzdem an.`
+          ? `Testnachricht eingeplant (in etwa ${data.delaySeconds ?? 10} Sekunden). Du kannst die App jetzt schließen.`
           : data.result === "sent"
             ? "Testnachricht gesendet."
             : data.result === "too-soon"
@@ -338,7 +351,11 @@ export function usePushNotifications({
     }
   }, []);
 
-  return { status, busy, message, enable, disable, sendTest };
+  const retry = () => {
+    setStatus("checking");
+    setAttempt(0);
+  };
+  return { status, busy, message, enable, disable, sendTest, retry };
 }
 
 export type PushControls = ReturnType<typeof usePushNotifications>;
