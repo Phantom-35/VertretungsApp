@@ -23,6 +23,54 @@ const subscriber = (name: string, schoolClass: string): Subscriber => {
 };
 
 describe("Redis push store (Upstash REST)", () => {
+  it("keeps the old subscription if renewal fails and moves its settings on retry", async () => {
+    const upstash = await startFakeUpstash();
+    vi.stubEnv("KV_REST_API_URL", upstash.url);
+    vi.stubEnv("KV_REST_API_TOKEN", "token");
+    try {
+      const store = getPushStore()!;
+      const old = subscriber("old", "Q1");
+      const renewed = subscriber("new", "Q1");
+      const { resubscribe } = await import("@/lib/push/service");
+      const service = { store, send: vi.fn(), publicKey: "" };
+      await store.saveSubscriber(old);
+
+      upstash.failNextEval();
+      await expect(resubscribe(service, old.subscription.endpoint, renewed)).rejects.toThrow("Redis script unavailable");
+      expect(await store.getSubscriber(old.id)).toEqual(old);
+      expect(await store.getSubscriber(renewed.id)).toBeNull();
+
+      await expect(resubscribe(service, old.subscription.endpoint, renewed)).resolves.toEqual({ ok: true });
+      expect(await store.getSubscriber(old.id)).toBeNull();
+      expect(await store.getSubscriber(renewed.id)).toMatchObject({
+        subscription: renewed.subscription, schoolClass: old.schoolClass, teachers: old.teachers, createdAt: old.createdAt,
+      });
+      expect(await store.countSubscribers()).toBe(1);
+    } finally {
+      await upstash.close();
+    }
+  });
+
+  it("sets the feedback counter expiry with the first increment and resets after expiry", async () => {
+    const upstash = await startFakeUpstash();
+    vi.stubEnv("KV_REST_API_URL", upstash.url);
+    vi.stubEnv("KV_REST_API_TOKEN", "token");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    try {
+      const store = getPushStore()!;
+      expect(await store.countUp("feedback", 10)).toBe(1);
+      vi.setSystemTime(now + 9_000);
+      expect(await store.countUp("feedback", 10)).toBe(2);
+      vi.setSystemTime(now + 11_000);
+      expect(await store.countUp("feedback", 10)).toBe(1);
+      expect(upstash.commands.map(([name]) => name.toUpperCase())).toEqual(["EVAL", "EVAL", "EVAL"]);
+    } finally {
+      vi.useRealTimers();
+      await upstash.close();
+    }
+  });
+
   it.each([
     ["Vercel KV variables", "KV_REST_API_URL", "KV_REST_API_TOKEN"],
     ["Upstash variables", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
@@ -152,12 +200,12 @@ describe("Redis push store (Upstash REST)", () => {
       }
       expect(planWrites()).toBe(1);
       expect(sent).toHaveLength(0);
-      // A check without changes: five commands (time of the check, lock,
-      // the watch over the plan's size, plan state, unlock); the devices are
+      // A check without changes records the call and the successful processing.
+      // Apart from the lock, plan-size watch and plan state, the devices are
       // neither listed nor counted.
       const before = upstash.commands.length;
       const idle = await check([entry("1")]);
-      expect(upstash.commands.slice(before).map(([name]) => name.toUpperCase())).toEqual(["SET", "SET", "GET", "GET", "DEL"]);
+      expect(upstash.commands.slice(before).map(([name]) => name.toUpperCase())).toEqual(["SET", "SET", "GET", "GET", "SET", "DEL"]);
       expect(idle).toMatchObject({ status: "checked", subscribers: 0 });
       expect(idle).not.toHaveProperty("devices");
 

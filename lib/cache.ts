@@ -12,6 +12,7 @@ type CacheState = {
   expiresAt: number;
   lastAttemptAt: number;
   inFlight: Promise<SubstitutionPayload> | null;
+  lastComplete: SubstitutionPayload | null;
   lastSuccess: SubstitutionPayload | null;
   lastFailure: SubstitutionPayload | null;
 };
@@ -26,6 +27,7 @@ const cache =
     expiresAt: 0,
     lastAttemptAt: 0,
     inFlight: null,
+    lastComplete: null,
     lastSuccess: null,
     lastFailure: null,
   });
@@ -43,9 +45,10 @@ function buildStalePayload(
 }
 
 function resultForFailure(failure: SubstitutionPayload) {
-  if (cache.lastSuccess) {
+  const fallback = cache.lastComplete ?? cache.lastSuccess;
+  if (fallback) {
     return buildStalePayload(
-      cache.lastSuccess,
+      fallback,
       failure.error ?? "Vertretungsplan momentan nicht erreichbar.",
     );
   }
@@ -59,12 +62,16 @@ async function refreshCache() {
 
   if (payload.success) {
     cache.lastSuccess = payload;
+    if (!payload.stale && !payload.error) {
+      cache.lastComplete = payload;
+    }
     cache.lastFailure = null;
     // Pages missing (e.g. one timed out): try again soon, not in 5 minutes.
     cache.expiresAt = Date.now() + (payload.error ? FAILURE_BACKOFF_MS : CACHE_TTL_MS);
     return payload;
   }
 
+  cache.expiresAt = 0;
   cache.lastFailure = payload;
   return resultForFailure(payload);
 }

@@ -440,11 +440,20 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       if (!old || !renewed) {
         return;
       }
-      await fetch("/api/push/resubscribe", {
+      const request = {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ oldEndpoint: old.endpoint, subscription: renewed.toJSON() }),
-      });
+      };
+      // The old settings stay available if the server is briefly unreachable.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const response = await fetch("/api/push/resubscribe", {
+          ...request,
+          signal: AbortSignal.timeout(5_000),
+        }).catch(() => null);
+        if (response && (response.ok || response.status < 500)) return;
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
     })().catch(() => undefined),
   );
 });

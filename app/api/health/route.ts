@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { getCachedSubstitutionData } from "@/lib/cache";
 import { holidayDataProblem, schoolDaysOffNote } from "@/lib/holidays";
 import { SCHOOL_PLAN_FALLBACK_BASE_URL } from "@/lib/school";
-import { LAST_CHECK_META } from "@/lib/push/check";
+import { LAST_CHECK_META, LAST_SUCCESSFUL_CHECK_META } from "@/lib/push/check";
+import { isQuietTime, QUIET_UNTIL_HOUR } from "@/lib/push/message";
 import { getPushService } from "@/lib/push/service";
 import { WATCH_META, parseSparseState, roomPlanNote, sparseProblem } from "@/lib/push/watch";
-import { schoolToday } from "@/lib/time";
+import { schoolMinutes, schoolToday } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,20 +20,30 @@ const CHECK_OVERDUE_MS = 30 * 60_000;
  */
 async function pushCheckProblems(now: number): Promise<string[]> {
   // The in-memory store is for tests, which have no scheduler.
-  const service = process.env.CRON_SECRET && process.env.PUSH_STORE !== "memory" ? getPushService() : null;
-  if (!service) {
-    return [];
-  }
+  if (process.env.PUSH_STORE === "memory") return [];
+  const cronConfigured = Boolean(process.env.CRON_SECRET?.trim());
+  const vapidConfigured = Boolean(process.env.VAPID_PUBLIC_KEY?.trim() || process.env.VAPID_PRIVATE_KEY?.trim());
+  if (!cronConfigured && !vapidConfigured) return [];
+  if (!cronConfigured) return ["Push-Zeitplan ist nicht eingerichtet."];
+
   try {
+    const service = getPushService();
+    if (!service) return ["Push-Benachrichtigungen sind nicht vollständig eingerichtet."];
     const problems: string[] = [];
     const last = await service.store.getMeta(LAST_CHECK_META);
-    const age = last ? now - Date.parse(last) : Number.POSITIVE_INFINITY;
+    const lastTime = Date.parse(last ?? "");
+    const age = Number.isFinite(lastTime) ? now - lastTime : Number.POSITIVE_INFINITY;
     if (age > CHECK_OVERDUE_MS) {
       problems.push(
-        last
+        Number.isFinite(lastTime)
           ? `Push-Check lief zuletzt vor ${Math.round(age / 60_000)} Minuten (cron-job.org prüfen).`
           : "Push-Check lief noch nie (cron-job.org prüfen).",
       );
+    } else if (!isQuietTime(now) && schoolMinutes(now) >= QUIET_UNTIL_HOUR * 60 + CHECK_OVERDUE_MS / 60_000) {
+      const lastSuccess = Date.parse(await service.store.getMeta(LAST_SUCCESSFUL_CHECK_META) ?? "");
+      if (!Number.isFinite(lastSuccess) || now - lastSuccess > CHECK_OVERDUE_MS) {
+        problems.push("Push-Check wird aufgerufen, hat den Plan in den letzten 30 Minuten aber nicht erfolgreich verarbeitet.");
+      }
     }
     const sparse = sparseProblem(parseSparseState(await service.store.getMeta(WATCH_META)), now);
     if (sparse) {
@@ -63,7 +74,7 @@ export async function GET() {
     // as a single all-day row do not make the plan incomplete.
     problems.push(...payload.diagnostics.filter((item) => payload.warnings.includes(item)));
     if (!payload.stale && payload.error) {
-      problems.push(...payload.warnings);
+      problems.push(...(payload.warnings.length ? payload.warnings : [payload.error]));
     }
   }
 

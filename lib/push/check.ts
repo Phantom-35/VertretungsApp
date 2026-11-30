@@ -129,6 +129,7 @@ function sameState(left: PlanState, right: PlanState) {
 
 /** Bookkeeping key: when the scheduler last called the check (see /api/health). */
 export const LAST_CHECK_META = "last-check";
+export const LAST_SUCCESSFUL_CHECK_META = "last-successful-check";
 
 /**
  * Compares the current plan with the last known one and notifies every
@@ -185,13 +186,6 @@ export async function runPushCheck({
     if (source) {
       diff.state.source = source;
     }
-    // Saved before sending: a failed run must not notify twice. Unchanged
-    // (most checks), nothing needs writing: the next check compares with the
-    // same state either way.
-    if (!previous || !sameState(previous, diff.state)) {
-      await store.savePlanState(diff.state);
-    }
-
     const hasChanges = !diff.initial && diff.added.length + diff.removed.length > 0;
     const dueSummaries: SummaryRun[] = [];
     for (const summary of summaryRuns(plan, now)) {
@@ -201,13 +195,21 @@ export async function runPushCheck({
       const waits = diff.state.missing.some((key) => key.startsWith(`${summary.day}|`));
       // Once per day and time; recorded before sending, like the plan state.
       if (!waits && (await store.getMeta(summary.meta)) !== summary.day) {
-        await store.setMeta(summary.meta, summary.day);
         dueSummaries.push(summary);
       }
     }
 
     const needsSubscribers = hasChanges || dueSummaries.length > 0;
     const subscribers = needsSubscribers ? await store.listSubscribers() : [];
+    // Load recipients before recording changes. A failed read must leave
+    // the previous state for the next run to compare against.
+    if (!previous || !sameState(previous, diff.state)) {
+      await store.savePlanState(diff.state);
+    }
+    // Record before sending to avoid duplicate messages on an interrupted run.
+    for (const summary of dueSummaries) {
+      await store.setMeta(summary.meta, summary.day);
+    }
     const stats = { notified: 0, failed: 0, expired: 0, summaries: 0 };
 
     const deliver = async (subscriber: Subscriber, payload: PushPayload) => {
@@ -261,6 +263,8 @@ export async function runPushCheck({
     // Something to send, but nothing arrived anywhere: worth a warning.
     if (stats.failed > 0 && stats.notified + stats.summaries === 0) {
       await reportDeliveryProblem(stats.failed, now);
+    } else {
+      await store.setMeta(LAST_SUCCESSFUL_CHECK_META, new Date(now).toISOString());
     }
 
     if (diff.initial) {

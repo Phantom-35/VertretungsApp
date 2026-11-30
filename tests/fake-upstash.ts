@@ -11,6 +11,7 @@ export async function startFakeUpstash() {
   const data = new Map<string, Value>();
   const expires = new Map<string, number>();
   const commands: string[][] = [];
+  let failEval = false;
 
   const alive = (key: string) => {
     const until = expires.get(key);
@@ -47,6 +48,33 @@ export async function startFakeUpstash() {
       }
       case "DEL":
         return [key, ...rest].filter((item) => data.delete(item)).length;
+      case "EVAL": {
+        if (failEval) {
+          failEval = false;
+          throw new Error("Redis script unavailable");
+        }
+        const [, redisKey, ...argv] = rest;
+        if (redisKey === "push:subscribers") {
+          const [oldId, newId, value] = argv;
+          const target = hash(redisKey);
+          if (!target.has(oldId)) return 0;
+          target.set(newId, value);
+          if (oldId !== newId) target.delete(oldId);
+          return 1;
+        }
+        if (redisKey.startsWith("push:count:")) {
+          const current = alive(redisKey);
+          if (!expires.has(redisKey)) {
+            data.set(redisKey, "1");
+            expires.set(redisKey, Date.now() + Number(argv[0]) * 1000);
+            return 1;
+          }
+          const count = Number(current) + 1;
+          data.set(redisKey, String(count));
+          return count;
+        }
+        throw new Error("Unknown Redis script");
+      }
       case "HSET": {
         const target = hash(key);
         let added = 0;
@@ -102,6 +130,7 @@ export async function startFakeUpstash() {
   return {
     url: `http://127.0.0.1:${port}`,
     commands,
+    failNextEval: () => { failEval = true; },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

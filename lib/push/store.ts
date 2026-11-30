@@ -31,6 +31,7 @@ export type Subscriber = {
 export interface PushStore {
   getSubscriber(id: string): Promise<Subscriber | null>;
   saveSubscriber(subscriber: Subscriber): Promise<void>;
+  moveSubscriber(oldId: string, subscriber: Subscriber): Promise<boolean>;
   deleteSubscriber(id: string): Promise<void>;
   listSubscribers(): Promise<Subscriber[]>;
   countSubscribers(): Promise<number>;
@@ -51,6 +52,24 @@ const PLAN_KEY = "push:plan";
 const LOCK_PREFIX = "push:lock:";
 const META_PREFIX = "push:meta:";
 const COUNT_PREFIX = "push:count:";
+
+// Check that the old registration still exists and commit both changes together.
+const MOVE_SUBSCRIBER = `
+local old = redis.call("HGET", KEYS[1], ARGV[1])
+if not old then return 0 end
+redis.call("HSET", KEYS[1], ARGV[2], ARGV[3])
+if ARGV[1] ~= ARGV[2] then redis.call("HDEL", KEYS[1], ARGV[1]) end
+return 1
+`;
+
+// Repair an older counter without a TTL and leave an active window unchanged.
+const COUNT_WITH_EXPIRY = `
+if redis.call("TTL", KEYS[1]) < 0 then
+  redis.call("SET", KEYS[1], 1, "EX", ARGV[1])
+  return 1
+end
+return redis.call("INCR", KEYS[1])
+`;
 
 /** Upstash may return stored JSON already parsed. */
 function parse<T>(value: unknown): T | null {
@@ -76,6 +95,12 @@ class RedisStore implements PushStore {
 
   async saveSubscriber(subscriber: Subscriber) {
     await this.redis.hset(SUBSCRIBERS_KEY, { [subscriber.id]: JSON.stringify(subscriber) });
+  }
+
+  async moveSubscriber(oldId: string, subscriber: Subscriber) {
+    return (await this.redis.eval<[string, string, string], number>(MOVE_SUBSCRIBER, [SUBSCRIBERS_KEY], [
+      oldId, subscriber.id, JSON.stringify(subscriber),
+    ])) === 1;
   }
 
   async deleteSubscriber(id: string) {
@@ -124,12 +149,7 @@ class RedisStore implements PushStore {
   }
 
   async countUp(name: string, seconds: number) {
-    const key = COUNT_PREFIX + name;
-    const count = await this.redis.incr(key);
-    if (count === 1) {
-      await this.redis.expire(key, seconds);
-    }
-    return count;
+    return this.redis.eval<[number], number>(COUNT_WITH_EXPIRY, [COUNT_PREFIX + name], [seconds]);
   }
 }
 
@@ -146,6 +166,12 @@ export class MemoryStore implements PushStore {
   }
   async saveSubscriber(subscriber: Subscriber) {
     this.subscribers.set(subscriber.id, structuredClone(subscriber));
+  }
+  async moveSubscriber(oldId: string, subscriber: Subscriber) {
+    if (!this.subscribers.has(oldId)) return false;
+    this.subscribers.set(subscriber.id, structuredClone(subscriber));
+    if (oldId !== subscriber.id) this.subscribers.delete(oldId);
+    return true;
   }
   async deleteSubscriber(id: string) {
     this.subscribers.delete(id);

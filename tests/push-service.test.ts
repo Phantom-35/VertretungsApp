@@ -1,7 +1,7 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateVAPIDKeys } from "web-push";
-import { runPushCheck } from "@/lib/push/check";
+import { LAST_SUCCESSFUL_CHECK_META, runPushCheck } from "@/lib/push/check";
 import type { PushPayload } from "@/lib/push/message";
 import { createSender, isAllowedEndpoint, subscriberId, type SendResult } from "@/lib/push/sender";
 import { prepareTest, sendTest, subscribe, type PushService } from "@/lib/push/service";
@@ -211,6 +211,23 @@ describe("runPushCheck", () => {
     }
     expect(await store.getPlanState()).toEqual(before);
     expect(sent).toHaveLength(0);
+  });
+
+  it("keeps changes pending when the recipient list cannot be read", async () => {
+    const store = new MemoryStore();
+    await addSubscriber(store, "five", "5A");
+    const { send } = fakeSender();
+    await runPushCheck({ store, send, loadPlan: async () => plan([]), now: NOW });
+    const loadPlan = async () => plan([entry({})]);
+    const now = NOW + 10 * 60_000;
+    vi.spyOn(store, "listSubscribers").mockRejectedValueOnce(new Error("Redis unavailable"));
+
+    await expect(runPushCheck({ store, send, loadPlan, now })).rejects.toThrow("Redis unavailable");
+    expect(await store.getMeta(LAST_SUCCESSFUL_CHECK_META)).toBe(new Date(NOW).toISOString());
+    expect(await runPushCheck({ store, send, loadPlan, now: now + 600_000 })).toMatchObject({
+      status: "checked", added: 1, notified: 1,
+    });
+    expect(await store.getMeta(LAST_SUCCESSFUL_CHECK_META)).toBe(new Date(now + 600_000).toISOString());
   });
 
   it("forgets devices whose subscription has expired", async () => {

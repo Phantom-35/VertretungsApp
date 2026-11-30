@@ -92,15 +92,16 @@ export async function resubscribe(
   if (!old) {
     return { ok: false as const, status: 404, error: "Unbekannte Anmeldung." };
   }
-  await service.store.deleteSubscriber(old.id);
   const id = subscriberId(request.subscription.endpoint);
-  await service.store.saveSubscriber({
+  const moved = await service.store.moveSubscriber(old.id, {
     ...old,
     id,
     subscription: request.subscription,
     updatedAt: new Date().toISOString(),
   });
-  return { ok: true as const };
+  return moved
+    ? { ok: true as const }
+    : { ok: false as const, status: 404, error: "Unbekannte Anmeldung." };
 }
 
 export type TestResult = "sent" | "unknown" | "too-soon" | "gone" | "failed";

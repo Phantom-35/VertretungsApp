@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubstitutionPayload } from "@/lib/types";
+import { LAST_CHECK_META, LAST_SUCCESSFUL_CHECK_META } from "@/lib/push/check";
 
 const payload = (overrides: Partial<SubstitutionPayload>): SubstitutionPayload => ({
   success: true,
@@ -20,13 +21,19 @@ const payload = (overrides: Partial<SubstitutionPayload>): SubstitutionPayload =
   ...overrides,
 });
 
-async function health(data: SubstitutionPayload, lastCheck?: string | null) {
+async function health(data: SubstitutionPayload, lastCheck?: string | null, lastSuccess = lastCheck, configured = true) {
   vi.resetModules();
+  vi.stubEnv("CRON_SECRET", undefined);
+  vi.stubEnv("VAPID_PUBLIC_KEY", undefined);
+  vi.stubEnv("VAPID_PRIVATE_KEY", undefined);
+  vi.stubEnv("PUSH_STORE", undefined);
   vi.doMock("@/lib/cache", () => ({ getCachedSubstitutionData: async () => data }));
   if (lastCheck !== undefined) {
     vi.stubEnv("CRON_SECRET", "secret");
     vi.doMock("@/lib/push/service", () => ({
-      getPushService: () => ({ store: { getMeta: async () => lastCheck } }),
+      getPushService: () => configured ? { store: { getMeta: async (key: string) =>
+        key === LAST_CHECK_META ? lastCheck : key === LAST_SUCCESSFUL_CHECK_META ? lastSuccess : null,
+      } } : null,
     }));
   }
   const { GET } = await import("@/app/api/health/route");
@@ -38,6 +45,7 @@ afterEach(() => {
   vi.doUnmock("@/lib/cache");
   vi.doUnmock("@/lib/push/service");
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe("GET /api/health", () => {
@@ -88,6 +96,28 @@ describe("GET /api/health", () => {
 
     const never = await health(payload({}), null);
     expect(never.body.problems[0]).toMatch(/^Push-Check lief noch nie/);
+  });
+
+  it("reports a recent scheduler call without successful processing during the day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-08T10:00:00+02:00"));
+    const last = new Date(Date.now() - 5 * 60_000).toISOString();
+    const { status, body } = await health(payload({}), last, null);
+    expect(status).toBe(503);
+    expect(body.problems).toEqual([expect.stringContaining("nicht erfolgreich verarbeitet")]);
+  });
+
+  it.each(["05:45", "06:15"])("only checks the scheduler heartbeat at %s", async (time) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`2026-10-08T${time}:00+02:00`));
+    const last = new Date(Date.now() - 5 * 60_000).toISOString();
+    expect((await health(payload({}), last, null)).status).toBe(200);
+  });
+
+  it("reports a configured scheduler without a working push configuration", async () => {
+    const { status, body } = await health(payload({}), null, null, false);
+    expect(status).toBe(503);
+    expect(body.problems).toEqual(["Push-Benachrichtigungen sind nicht vollständig eingerichtet."]);
   });
 
   it("reports an unreachable school website", async () => {

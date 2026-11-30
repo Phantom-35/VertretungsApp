@@ -163,7 +163,9 @@ GitHub-Secrets und cron-job.org, niemals im Repository.
 ### Überwachung
 
 - **`GET /api/health`** antwortet mit **200**, solange der Plan vollständig gelesen wird
-  und der Push-Check in den letzten 30 Minuten lief, sonst mit **503** und den Gründen
+  und der eingerichtete Push-Check aktuell ist. Ab 6:30 Uhr bis zur Ruhezeit prüft sie
+  zusätzlich, ob der Push-Check den Plan in den letzten 30 Minuten erfolgreich verarbeitet
+  hat. Bei einem Problem antwortet sie mit **503** und den Gründen
   (`problems`). Ein halbes Jahr bevor die eingetragenen Ferien enden (`lib/holidays.ts`),
   meldet sie das ebenfalls als Problem. Ein kostenloser Uptime-Dienst (z. B. UptimeRobot) kann diese Adresse
   alle paar Minuten abfragen und meldet sich, wenn etwas nicht stimmt, auch wenn die

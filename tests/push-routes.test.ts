@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readJson } from "@/lib/push/http";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -7,6 +8,12 @@ afterEach(() => {
 
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body), headers });
+
+it("accepts JSON at the byte limit and rejects a longer multibyte body", async () => {
+  const text = "ä".repeat(4095);
+  await expect(readJson(post(text))).resolves.toBe(text);
+  await expect(readJson(post(text + "ä"))).resolves.toBeNull();
+});
 
 describe("push API", () => {
   it("is switched off until Redis and VAPID keys are configured", async () => {
