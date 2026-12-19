@@ -1,10 +1,13 @@
 {
   "name": "kag-vertretungsplan",
-  "version": "1.25.0",
+  "version": "1.25.1",
   "private": true,
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/check-node.mjs && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
@@ -26,7 +29,7 @@
   "devDependencies": {
     "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "3.6.4",

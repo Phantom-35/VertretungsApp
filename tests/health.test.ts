@@ -52,7 +52,7 @@ describe("GET /api/health", () => {
   it("is ok while the plan is read completely", async () => {
     const { status, body } = await health(payload({}));
     expect(status).toBe(200);
-    expect(body).toMatchObject({ ok: true, problems: [], fetchedPages: 5 });
+    expect(body).toMatchObject({ ok: true, problems: [], fetchedPages: 5, nodeVersion: process.versions.node });
   });
 
   it("reports format problems", async () => {

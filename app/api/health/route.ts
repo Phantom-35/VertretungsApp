@@ -7,6 +7,7 @@ import { isQuietTime, QUIET_UNTIL_HOUR } from "@/lib/push/message";
 import { getPushService } from "@/lib/push/service";
 import { WATCH_META, parseSparseState, roomPlanNote, sparseProblem } from "@/lib/push/watch";
 import { schoolMinutes, schoolToday } from "@/lib/time";
+import { isSupportedNodeVersion, minimumNodeVersion } from "@/lib/node-runtime.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -61,8 +62,12 @@ async function pushCheckProblems(now: number): Promise<string[]> {
  * reasons otherwise.
  */
 export async function GET() {
+  const nodeVersion = process.versions.node;
   const payload = await getCachedSubstitutionData();
   const problems: string[] = [];
+  if (!isSupportedNodeVersion(nodeVersion)) {
+    problems.push(`Node.js ${nodeVersion} erfüllt die Vorgabe 26.x ab ${minimumNodeVersion} nicht.`);
+  }
 
   if (!payload.success) {
     problems.push(payload.error ?? "Vertretungsplan nicht erreichbar.");
@@ -88,6 +93,7 @@ export async function GET() {
   return NextResponse.json(
     {
       ok: unique.length === 0,
+      nodeVersion,
       problems: unique,
       // For information only, they do not change the status.
       notes: [

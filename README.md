@@ -203,8 +203,14 @@ GitHub-Secrets und cron-job.org, niemals im Repository.
 
 ## Entwickeln und prüfen
 
-Die Tests benötigen Node.js ab Version 22.12 innerhalb der 22er-Reihe (wie in der CI)
-oder eine neuere unterstützte LTS-Version. Die Push-Tests benötigen außerdem OpenSSL
+Die App und die Tests benötigen Node.js 26 LTS ab Version 26.15.1. Die GitHub-Workflows
+lesen die genaue Version aus `.node-version`. Vercel wählt über `engines.node` in
+`package.json` die 26er-Reihe. Der Build prüft die Mindestversion. Nach dem Deployment
+muss `/api/health` HTTP 200 melden, und `nodeVersion` muss mindestens 26.15.1 innerhalb
+der 26er-Reihe sein. Das Feld stammt aus der laufenden Funktion, deren Patchversion
+Vercel getrennt vom Build aktualisieren kann.
+
+Die Push-Tests benötigen außerdem OpenSSL
 für ein lokales Testzertifikat. Unter Windows finden sie auch OpenSSL aus Git for
 Windows im Standard-Installationsordner. Für die Browser-Tests nach der npm-Installation
 einmal `npx playwright install chromium` ausführen und nach einem Playwright-Update
