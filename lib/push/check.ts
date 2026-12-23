@@ -188,13 +188,17 @@ export async function runPushCheck({
     if (source) {
       diff.state.source = source;
     }
-    const hasChanges = !diff.initial && diff.added.length + diff.removed.length > 0;
+    const hasChanges = !diff.initial && diff.added.length + diff.removed.length + diff.released.length > 0;
     const dueSummaries: SummaryRun[] = [];
     for (const summary of summaryRuns(plan, now)) {
       // Entries of its day missing since this check may be an upload in
       // progress: the summary waits for the next check instead of leaving
       // them out (nothing would correct it later).
-      const waits = diff.state.missing.some((key) => key.startsWith(`${summary.day}|`));
+      // The same while nearly the whole day has vanished (see diffPlan): it
+      // would say that there are no changes.
+      const waits =
+        diff.state.missing.some((key) => key.startsWith(`${summary.day}|`)) ||
+        diff.state.vanishedSince?.[summary.day] !== undefined;
       // Once per day and time; recorded before sending, like the plan state.
       if (!waits && (await store.getMeta(summary.meta)) !== summary.day) {
         dueSummaries.push(summary);

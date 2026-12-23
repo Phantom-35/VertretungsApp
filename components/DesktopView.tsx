@@ -264,7 +264,9 @@ function TopBar(props: DesktopViewProps) {
   const hasExtras =
     Boolean(courseFilter && selectedClass) ||
     (viewingOther && Boolean(props.myClass)) ||
-    (!["checking", "unavailable", "unsupported"].includes(props.push.status) && !(viewingOther && props.myClass));
+    (!["checking", "unavailable", "unsupported"].includes(props.push.status) &&
+      !(viewingOther && props.myClass) &&
+      !props.teacherBlocked);
 
   return (
     // Stays at the top while scrolling through long days.
@@ -458,6 +460,14 @@ function DesktopNotifications({
       action = (
         <button type="button" onClick={() => onOpenSettings("notifications")} aria-haspopup="dialog" className={smallButtonClass}>
           Mehr
+        </button>
+      );
+      break;
+    case "retry":
+      text = "Benachrichtigungen konnten gerade nicht geprüft werden";
+      action = (
+        <button type="button" onClick={() => onOpenSettings("notifications")} aria-haspopup="dialog" className={smallButtonClass}>
+          Hilfe
         </button>
       );
       break;

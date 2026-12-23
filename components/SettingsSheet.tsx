@@ -801,7 +801,9 @@ export function SettingsSheet({
         {page === "help" ? (
           <FeedbackForm
             audience={
-              notifications.schoolClass
+              teacher
+                ? ["Lehrerversion", notifications.schoolClass].filter(Boolean).join(", ")
+                : notifications.schoolClass
                 ? `${notifications.schoolClass}${notifications.teachers.length > 0 ? ` (${notifications.teachers.join(", ")})` : ""}`
                 : null
             }

@@ -214,6 +214,7 @@ function withInheritedDate(page: ParsedPage, previous: ParsedPage): ParsedPage {
     ...page,
     meta: { ...page.meta, date, dayLabel: previous.meta.dayLabel, weekLabel: previous.meta.weekLabel },
     entries: page.entries.map((entry) => ({ ...entry, date })),
+    supervisions: page.supervisions.map((entry) => ({ ...entry, date })),
   };
 }
 

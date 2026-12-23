@@ -135,6 +135,52 @@ describe("notifications of a teacher", () => {
   });
 });
 
+describe("a stand-in replaced in two steps", () => {
+  const run = async (teacher: string, ...plans: SubstitutionEntry[][]) => {
+    const store = new MemoryStore();
+    const sent: string[] = [];
+    const send = async (_: unknown, payload: { body: string }) => {
+      sent.push(payload.body);
+      return "sent" as const;
+    };
+    await store.saveSubscriber({
+      id: "x",
+      subscription: { endpoint: "https://web.push.apple.com/x", keys: { p256dh: "", auth: "" } },
+      ...(/^\d/.test(teacher) ? { schoolClass: teacher } : { schoolClass: "", teacher }),
+      teachers: [],
+      createdAt: "",
+      updatedAt: "",
+    });
+    for (const entries of plans) {
+      await runPushCheck({
+        store,
+        send,
+        now: NOW,
+        tell: async () => true,
+        loadPlan: async () =>
+          ({ success: true, stale: false, error: null, entries, days: [{ date: "2026-10-09" }] }) as unknown as SubstitutionPayload,
+      });
+    }
+    return sent;
+  };
+  const [before, after] = [entry({}), entry({ substitute: "JUP" })];
+
+  it("tells the one who is free again when the old row goes later", async () => {
+    // The school adds the new row first and takes the old one out later.
+    expect(await run("SMI", [before], [before, after], [after])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
+    // The class and the absent teacher heard about it with the new row.
+    expect(await run("5A", [before], [before, after], [after])).toHaveLength(1);
+    expect(await run("SVA", [before], [before, after], [after])).toHaveLength(1);
+  });
+
+  it("says nothing to someone who still stands in", async () => {
+    const both = entry({ substitute: "SMI, JUP" });
+    expect(await run("SMI", [before, both], [both])).toEqual([]);
+    expect(await run("JUP", [before, both], [before])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
+    expect(await run("SMI", [before, both], [before])).toEqual([]);
+  });
+});
+
 describe("switching the version of a device", () => {
   const subscription = {
     endpoint: "https://web.push.apple.com/phone",

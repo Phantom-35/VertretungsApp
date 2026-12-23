@@ -67,7 +67,7 @@ const iconProps = {
 };
 
 function NotificationStep({ push, myClass }: { push: PushControls; myClass: string | null }) {
-  const { status, busy, message, enable } = push;
+  const { status, busy, message, enable, retry } = push;
 
   let content: ReactNode;
   switch (status) {
@@ -118,6 +118,19 @@ function NotificationStep({ push, myClass }: { push: PushControls; myClass: stri
         <p className="rounded-2xl border border-line bg-card px-4 py-3 text-sm leading-6 text-muted">
           Dieser Browser kann leider keine Benachrichtigungen empfangen.
         </p>
+      );
+      break;
+    case "retry":
+      content = (
+        <>
+          <p className="rounded-2xl border border-line bg-card px-4 py-3 text-sm leading-6 text-foreground">
+            Das konnte gerade nicht geprüft werden. Du kannst es erneut versuchen oder Benachrichtigungen später in den
+            Einstellungen einschalten.
+          </p>
+          <button type="button" onClick={retry} className={primaryButton}>
+            Erneut prüfen
+          </button>
+        </>
       );
       break;
     default:

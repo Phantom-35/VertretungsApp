@@ -344,6 +344,24 @@ describe("evening summary in the check", () => {
     expect(sent.map((item) => item.payload.title)).toEqual(["5A · Morgen: 2 Änderungen"]);
   });
 
+  it("waits while nearly the whole day has vanished, instead of saying there are no changes", async () => {
+    const store = new MemoryStore();
+    const sub = await addSubscriber(store, "wants", "5A");
+    await store.saveSubscriber({ ...(await store.getSubscriber(subscriberId(sub.endpoint)))!, eveningSummary: true });
+    const { sent, send } = fakeSender();
+    const days = ["2026-10-08", "2026-10-09"];
+    const all = ["1", "2", "3", "4"].map((lesson) => entry({ lesson }));
+    const at = (time: string, entries: SubstitutionEntry[]) =>
+      runPushCheck({ store, send, loadPlan: async () => withDays(entries, days), now: Date.parse(`2026-10-08T${time}:00+02:00`) });
+    await at("18:50", all);
+    // The page of tomorrow was uploaded empty: not believed for a while.
+    await at("19:00", []);
+    await at("19:10", []);
+    expect(sent).toHaveLength(0);
+    await at("19:20", all);
+    expect(sent.map((item) => item.payload.title)).toEqual(["5A · Morgen: 4 Änderungen"]);
+  });
+
   it("still sends the summary when a change could not be delivered", async () => {
     const store = new MemoryStore();
     const sub = await addSubscriber(store, "wants", "5A");
