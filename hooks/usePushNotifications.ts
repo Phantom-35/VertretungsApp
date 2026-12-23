@@ -170,7 +170,11 @@ export function usePushNotifications({
         return update("unsupported");
       }
       if (Notification.permission === "denied") {
-        return update("denied");
+        update("denied");
+        // Allowed again in the phone's settings, the app notices when it
+        // comes back (see recheck above), which needs the registration.
+        registrationRef.current = await serviceWorker().catch(() => null);
+        return;
       }
       try {
         const registration = await serviceWorker();

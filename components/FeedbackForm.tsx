@@ -30,6 +30,7 @@ const PUSH_LABELS: Record<string, string> = {
   unsupported: "auf diesem Gerät nicht möglich",
   unavailable: "auf dem Server aus",
   checking: "wird noch geprüft",
+  retry: "Prüfung hat nicht geklappt",
 };
 
 const PLACEHOLDERS: Record<string, string> = {

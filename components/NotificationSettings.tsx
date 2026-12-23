@@ -211,7 +211,11 @@ export function NotificationControls({
   push,
   schoolClass,
   teachers,
-}: Pick<NotificationSettingsProps, "push" | "schoolClass" | "teachers">) {
+  teacherVersion = false,
+}: Pick<NotificationSettingsProps, "push" | "schoolClass" | "teachers"> & {
+  /** `schoolClass` is a teacher's abbreviation (none while it is blocked). */
+  teacherVersion?: boolean;
+}) {
   const { status, busy, message, enable, disable, sendTest, retry } = push;
   if (status === "checking" || status === "unavailable") {
     return null;
@@ -247,7 +251,7 @@ export function NotificationControls({
       );
       break;
     case "off":
-      text = audience ? `Aus. Einschalten für ${audience}?` : "Lege zuerst deine Klasse fest.";
+      text = audience ? `Aus. Einschalten für ${audience}?` : `Lege zuerst ${teacherVersion ? "ein anderes Kürzel" : "deine Klasse"} fest.`;
       actions = (
         <button
           type="button"

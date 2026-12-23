@@ -843,7 +843,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           setSettingsOpen(false);
         }}
         focus={opensFromAddress ? "share" : settingsFocus}
-        notifications={{ push, schoolClass: teacherBlocked ? null : (teacher ?? myClass ?? null), teachers: myTeachers }}
+        notifications={{ push, schoolClass: teacherBlocked ? null : (teacher ?? myClass ?? null), teachers: myTeachers, teacherVersion: Boolean(teacher) }}
         teacher={teacher ?? null}
         onChooseTeacher={setTeacher}
         onSwitchRole={() => setAskRole(true)}

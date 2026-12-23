@@ -512,6 +512,73 @@ test("explains how to allow blocked notifications", async ({ page }) => {
   await expect(group.getByText(/Schloss-Symbol/)).toHaveCount(0);
 });
 
+test("notices when blocked notifications are allowed again in the phone's settings", async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { permission: string };
+    state.permission = "denied";
+    Object.defineProperty(Notification, "permission", { get: () => state.permission });
+  });
+  await page.goto("/");
+  await page.locator("#class-selector").selectOption("5A");
+  const group = page.getByRole("group", { name: "Benachrichtigungen" });
+  await expect(group).toContainText("Auf diesem Gerät blockiert.");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    (window as unknown as { permission: string }).permission = "default";
+  });
+  // Back from the phone's settings, without starting the app again.
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(group.getByRole("button", { name: "Einschalten" })).toBeEnabled({ timeout: 500 });
+  }).toPass();
+});
+
+test.describe("when notifications cannot be checked", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = window.fetch;
+      window.fetch = (input, init) =>
+        String(input).includes("/api/push/config") && !(window as unknown as { reachable?: boolean }).reachable
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : original(input, init);
+    });
+  });
+  /** Each "online" repeats the check at once instead of after 15 seconds. */
+  const giveUp = (page: Page, text: string) =>
+    expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await expect(page.getByText(text)).toBeVisible({ timeout: 300 });
+    }).toPass();
+
+  test("the large view says so", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(() => localStorage.setItem("kag:selected-class", "5A"));
+    await page.goto("/");
+    await giveUp(page, "Benachrichtigungen konnten gerade nicht geprüft werden");
+    await page.getByRole("group", { name: "Benachrichtigungen" }).getByRole("button", { name: "Hilfe" }).click();
+    await expect(page.getByRole("dialog", { name: "Einstellungen" }).getByRole("button", { name: "Erneut prüfen" })).toBeVisible();
+  });
+
+  test("the introduction offers to try again instead of waiting forever", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("kag:selected-class", "5A");
+      localStorage.removeItem("kag:onboarded");
+    });
+    await page.goto("/");
+    const intro = page.getByRole("dialog").filter({ has: page.locator("#onboarding-title") });
+    await intro.getByRole("button", { name: "Los geht’s" }).click();
+    await intro.getByRole("button", { name: "Weiter", exact: true }).click();
+    await intro.getByRole("button", { name: "Erst mal ohne Installieren weiter" }).click();
+    await giveUp(page, "Das konnte gerade nicht geprüft werden.");
+    await page.evaluate(() => {
+      (window as unknown as { reachable: boolean }).reachable = true;
+    });
+    await intro.getByRole("button", { name: "Erneut prüfen" }).click();
+    await expect(intro.getByText("Das konnte gerade nicht geprüft werden.")).toHaveCount(0);
+    await expect(intro.getByText("Einen Moment …")).toHaveCount(0);
+  });
+});
+
 test("Android Chrome can enable push, schedule a test and recover an expired registration", async ({ browser }) => {
   const android = await browser.newContext({
     baseURL: `http://localhost:${APP_PORT}`,

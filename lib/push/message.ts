@@ -86,9 +86,17 @@ export function isRelevant(entry: KeyedEntry, audience: Audience, now: number) {
  * of the same teacher left over (two single lessons now one block) are part
  * of that change, not "back to normal".
  */
-export function changesFor(diff: Pick<PlanDiff, "added" | "removed">, audience: Audience, now: number) {
+export function changesFor(
+  diff: Pick<PlanDiff, "added" | "removed"> & Partial<Pick<PlanDiff, "released">>,
+  audience: Audience,
+  now: number,
+) {
   const added = diff.added.filter((entry) => isRelevant(entry, audience, now));
-  const removed = diff.removed.filter((entry) => isRelevant(entry, audience, now));
+  // Someone who no longer stands in must hear of it, also when the lesson
+  // itself stays in the plan with somebody else.
+  const { teacher } = audience;
+  const released = teacher ? (diff.released ?? []).filter((entry) => teacherDuty(entry, teacher) === "covers") : [];
+  const removed = [...diff.removed, ...released].filter((entry) => isRelevant(entry, audience, now));
   const changes: Change[] = [];
   const left = [...removed];
 

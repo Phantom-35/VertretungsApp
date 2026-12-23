@@ -271,6 +271,18 @@ describe("break supervisions from the second website", () => {
     expect(requested).toEqual(["https://vertretung.meckenheim-kag.com/subst_001.htm"]);
   });
 
+  it("belong to the day before them when a page names no date", async () => {
+    const first = page.replace("Woche A<", "Woche A (Seite 1 / 2)<");
+    vi.stubGlobal("fetch", async (url: string) =>
+      new Response(String(url).endsWith("subst_001.htm") ? first : page.replace(/2\.11\.2026/g, "").replace("2/3", "4/5"), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+    const { success, entries } = await fetchSupervisions();
+    expect(success).toBe(true);
+    expect(entries.filter((item) => item.lesson === "4/5").map((item) => item.date)).toEqual(["2026-11-02"]);
+  });
+
   it("are not available rather than empty when the page fails or is incomplete", async () => {
     serve(null);
     expect((await fetchSupervisions()).success).toBe(false);

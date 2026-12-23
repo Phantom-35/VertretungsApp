@@ -1,5 +1,6 @@
 import { sharesLesson } from "@/lib/entries";
 import { entryKey, parseEntryKey, type KeyedEntry } from "@/lib/seen";
+import { teacherCodes } from "@/lib/teachers";
 
 /**
  * What the push check last knew about the plan. Shared by all subscribers, so
@@ -46,6 +47,12 @@ export type PlanDiff = {
   initial: boolean;
   added: KeyedEntry[];
   removed: KeyedEntry[];
+  /**
+   * Taken out while another entry for the same lesson stays: nothing new for
+   * the class, but whoever stood in is free again. `substitute` holds only
+   * those who are no longer named for the lesson.
+   */
+  released: KeyedEntry[];
 };
 
 function dateOf(key: string) {
@@ -86,6 +93,7 @@ export function diffPlan(
       initial: true,
       added: [],
       removed: [],
+      released: [],
     };
   }
 
@@ -108,7 +116,8 @@ export function diffPlan(
   });
   // Gone, but the same lesson of the same teacher is still in the plan with
   // an entry known before: the new one came first (and was reported then), the
-  // old one is only now taken out. Not "back to normal": dropped silently.
+  // old one is only now taken out. Not "back to normal": dropped silently,
+  // except for whoever stood in (see `released`).
   const stayed = [...known].filter((key) => currentSet.has(key)).map(parseEntryKey);
   const superseded = new Set(
     gone.filter((key) => {
@@ -119,6 +128,15 @@ export function diffPlan(
       return entry.teacher !== "" && stayed.some((other) => other.teacher === entry.teacher && sharesLesson(entry, other));
     }),
   );
+
+  const currentEntries = current.map(parseEntryKey);
+  const released = [...superseded].map(parseEntryKey).flatMap((entry) => {
+    const still = new Set(
+      currentEntries.filter((other) => sharesLesson(entry, other)).flatMap((other) => teacherCodes(other.substitute)),
+    );
+    const free = teacherCodes(entry.substitute).filter((code) => !still.has(code));
+    return free.length > 0 ? [{ ...entry, substitute: free.join(", ") }] : [];
+  });
 
   // Nearly a whole day gone at once (e.g. its page uploaded empty): kept as it
   // was until that has lasted a while, so that nobody gets "back to normal"
@@ -164,5 +182,6 @@ export function diffPlan(
     initial: false,
     added: added.map(parseEntryKey),
     removed: removed.map(parseEntryKey),
+    released,
   };
 }

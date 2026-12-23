@@ -133,9 +133,14 @@ for (const width of [390, 1280]) {
     await expect(page.locator("article")).toHaveCount(0);
     await expect(page.getByText("Keine Änderungen")).toHaveCount(0);
     await expect(page.getByRole("group", { name: "Pausenaufsicht" })).toHaveCount(0);
+    if (width === 1280) {
+      // No empty line in the bar, where the notifications would be.
+      await expect(page.locator("header .border-t")).toHaveCount(0);
+    }
 
     await page.getByRole("button", { name: "Anderes Kürzel wählen" }).click();
     const settings = page.getByRole("dialog", { name: "Einstellungen" });
+    await expect(settings.getByRole("button", { name: /^Benachrichtigungen (Aus|Blockiert)/ })).toBeVisible();
     // Not in the list, and not to be typed in either.
     await expect(settings.getByLabel("Mein Kürzel")).toHaveValue("");
     await settings.getByLabel("Mein Kürzel").selectOption("other");
