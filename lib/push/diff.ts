@@ -33,6 +33,12 @@ export type PlanState = {
    * while (MASS_VANISH_WAIT_MS), not after the usual two checks.
    */
   vanishedSince?: Record<string, string>;
+  /**
+   * Superseded entries (see diffPlan) missing since the last check: whoever
+   * stood in is told only when they are missing in a second one, as for
+   * `missing`. Kept apart, as they no longer concern anybody else.
+   */
+  releasing?: string[];
 };
 
 /** From this many entries of a day vanishing at once (and most of them) … */
@@ -101,7 +107,9 @@ export function diffPlan(
   const currentSet = new Set(current);
   const wasMissing = new Set(previous.missing);
 
-  const added = current.filter((key) => !known.has(key));
+  const wasReleasing = new Set((previous.releasing ?? []).filter((key) => isCurrent(key, today)));
+  // One that comes back after a single check was only missing for a moment.
+  const added = current.filter((key) => !known.has(key) && !wasReleasing.has(key));
   const shownDays = planDates ? new Set(planDates) : null;
   const dayMissing = (key: string) => shownDays !== null && !shownDays.has(dateOf(key));
   const kept = [...known].filter((key) => !currentSet.has(key) && dayMissing(key));
@@ -130,13 +138,20 @@ export function diffPlan(
   );
 
   const currentEntries = current.map(parseEntryKey);
-  const released = [...superseded].map(parseEntryKey).flatMap((entry) => {
+  /** The entry with only those who are no longer named for its lesson, if any. */
+  const freedFrom = (key: string) => {
+    const entry = parseEntryKey(key);
     const still = new Set(
-      currentEntries.filter((other) => sharesLesson(entry, other)).flatMap((other) => teacherCodes(other.substitute)),
+      currentEntries
+        .filter((other) =>
+          // The same teacher's lesson may now name the classes differently ("05A, 05B").
+          sharesLesson(entry, other.teacher === entry.teacher ? { ...other, className: entry.className } : other),
+        )
+        .flatMap((other) => teacherCodes(other.substitute)),
     );
     const free = teacherCodes(entry.substitute).filter((code) => !still.has(code));
     return free.length > 0 ? [{ ...entry, substitute: free.join(", ") }] : [];
-  });
+  };
 
   // Nearly a whole day gone at once (e.g. its page uploaded empty): kept as it
   // was until that has lasted a while, so that nobody gets "back to normal"
@@ -162,6 +177,14 @@ export function diffPlan(
       day.vanished.forEach((key) => held.add(key));
     }
   }
+  const pending = [...wasReleasing].filter((key) => !currentSet.has(key));
+  // Not while its day is missing or looks like a broken upload.
+  const waits = (key: string) => dayMissing(key) || vanishedSince[dateOf(key)] !== undefined;
+  const released = pending.filter((key) => !waits(key)).flatMap(freedFrom);
+  const releasing = [
+    ...pending.filter(waits),
+    ...[...superseded].filter((key) => freedFrom(key).length > 0),
+  ];
   const settled = gone.filter((key) => !held.has(key) && !superseded.has(key));
   // After the wait, such a day is reported at once (it was checked often enough).
   const waited = (key: string) => previous.vanishedSince?.[dateOf(key)] !== undefined;
@@ -178,6 +201,7 @@ export function diffPlan(
       ],
       updatedAt,
       ...(Object.keys(vanishedSince).length > 0 ? { vanishedSince } : {}),
+      ...(releasing.length > 0 ? { releasing } : {}),
     },
     initial: false,
     added: added.map(parseEntryKey),

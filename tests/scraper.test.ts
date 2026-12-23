@@ -283,6 +283,18 @@ describe("break supervisions from the second website", () => {
     expect(entries.filter((item) => item.lesson === "4/5").map((item) => item.date)).toEqual(["2026-11-02"]);
   });
 
+  it("are never put on the day before when the page of a new day names no date", async () => {
+    // Page 1 is complete; its refresh link leads to the next day.
+    const first = page.replace(/(http-equiv="refresh" content="\d+; URL=)[^"]*/i, "$1subst_002.htm");
+    expect(first).not.toBe(page);
+    vi.stubGlobal("fetch", async (url: string) =>
+      new Response(String(url).endsWith("subst_001.htm") ? first : page.replace(/2\.11\.2026/g, ""), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+    expect(await fetchSupervisions()).toMatchObject({ success: false, entries: [] });
+  });
+
   it("are not available rather than empty when the page fails or is incomplete", async () => {
     serve(null);
     expect((await fetchSupervisions()).success).toBe(false);

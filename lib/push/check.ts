@@ -124,6 +124,7 @@ function sameState(left: PlanState, right: PlanState) {
   return (
     sameList(left.keys, right.keys) &&
     sameList(left.missing, right.missing) &&
+    sameList(left.releasing ?? [], right.releasing ?? []) &&
     left.source === right.source &&
     JSON.stringify(left.vanishedSince ?? {}) === JSON.stringify(right.vanishedSince ?? {})
   );
