@@ -27,7 +27,8 @@ Repository arbeitet. Sie gehen allgemeinen Gewohnheiten vor.
   Kürzel, **nie Namen** (auch nicht in Code, Tests oder Commits). KÖH und KOE sind
   verschiedene Personen. Wechseln immer mit Rückfrage; danach keine Mitteilungen der
   anderen Seite mehr. Pausenaufsichten kommen nur von der zweiten Schulseite und
-  berühren den Plan nie. Die Lehrerseite von monitor2020 wird nicht benutzt.
+  berühren den Plan nie. Gesperrte Kürzel stehen nur in Vercel (`BLOCKED_TEACHERS`,
+  `lib/blocked-teachers.ts`), nie im Repository. Die Lehrerseite von monitor2020 wird nicht benutzt.
 - Impressum/Datenschutz liegen auf einer **separaten** Website
   (https://support-vertretung-kag.vercel.app, eigenes Repository); die App verlinkt nur.
 - Stack: Next.js 16 (App Router), React 19, Tailwind v4, parse5 (Scraper), `web-push`,

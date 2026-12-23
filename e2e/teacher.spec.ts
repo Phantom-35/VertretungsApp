@@ -122,6 +122,33 @@ test("without a class yet, switching back asks for one", async ({ page }) => {
   await expect(page.locator("h1")).toHaveText("7A");
 });
 
+for (const width of [390, 1280]) {
+  test(`a blocked abbreviation shows nothing and leads on (${width} px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await page.evaluate(() => localStorage.setItem("kag:teacher", "ZZZ"));
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Dieses Kürzel ist nicht verfügbar." })).toBeVisible();
+    await expect(page.locator("h1")).toHaveText("Kürzel wählen");
+    await expect(page.locator("article")).toHaveCount(0);
+    await expect(page.getByText("Keine Änderungen")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Pausenaufsicht" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Anderes Kürzel wählen" }).click();
+    const settings = page.getByRole("dialog", { name: "Einstellungen" });
+    // Not in the list, and not to be typed in either.
+    await expect(settings.getByLabel("Mein Kürzel")).toHaveValue("");
+    await settings.getByLabel("Mein Kürzel").selectOption("other");
+    await settings.getByLabel("Kürzel eingeben").fill("zzz");
+    await settings.getByRole("button", { name: "Übernehmen" }).click();
+    await expect(settings.getByText("Dieses Kürzel ist nicht verfügbar.")).toBeVisible();
+    await settings.getByLabel("Mein Kürzel").selectOption("KOC");
+    await settings.getByRole("button", { name: "Fertig" }).click();
+    await expect(page.locator("h1")).toHaveText("KOC");
+    await expect(page.locator("article")).toHaveCount(2);
+  });
+}
+
 test("tells once that there is a teacher version now", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => localStorage.removeItem("kag:teacher-intro"));

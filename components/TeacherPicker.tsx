@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useTeacherCodes } from "@/hooks/useTeacherCodes";
 import { normalizeTeacher } from "@/lib/entries";
-import { teacherChoices } from "@/lib/teachers";
+import { BLOCKED_TEACHER_TEXT } from "@/lib/teachers";
 
 const OTHER = "other";
 
@@ -10,32 +11,17 @@ export function TeacherPicker({ id, value, onChange }: {
   value: string | null;
   onChange: (teacher: string) => void;
 }) {
-  // The built-in list at once (also offline); those found in the plan join it.
-  const [choices, setChoices] = useState<string[]>(() => teacherChoices());
+  const { choices, blocked } = useTeacherCodes(true);
+  const chosen = value && !blocked.includes(value) ? value : null;
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
-  const [invalid, setInvalid] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/teachers")
-      .then(async (response) => (await response.json()) as { teachers?: unknown })
-      .then(({ teachers }) => {
-        if (!cancelled && Array.isArray(teachers) && teachers.length > 0) {
-          setChoices(teacherChoices(teachers.filter((item) => typeof item === "string")));
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [error, setError] = useState<string | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const teacher = normalizeTeacher(draft);
-    if (!teacher) {
-      setInvalid(true);
+    if (!teacher || blocked.includes(teacher)) {
+      setError(teacher ? BLOCKED_TEACHER_TEXT : "Bitte ein Kürzel aus 2–4 Buchstaben eingeben.");
       return;
     }
     onChange(teacher);
@@ -51,23 +37,23 @@ export function TeacherPicker({ id, value, onChange }: {
         </label>
         <select
           id={id}
-          value={typing ? OTHER : (value ?? "")}
+          value={typing ? OTHER : (chosen ?? "")}
           onChange={(event) => {
             const other = event.target.value === OTHER;
             setTyping(other);
-            setInvalid(false);
+            setError(null);
             if (!other) onChange(event.target.value);
           }}
           className="w-full appearance-none rounded-2xl border border-line bg-card px-4 py-3 pr-11 text-base font-semibold text-foreground outline-none focus:border-accent/35 focus:ring-4 focus:ring-accent/10"
         >
-          {!value ? (
+          {!chosen ? (
             <option value="" disabled>
-              Kürzel auswählen …
+              {choices ? "Kürzel auswählen …" : "Wird geladen …"}
             </option>
           ) : null}
           {/* Typed in and not in the list: still shown as chosen. */}
-          {value && !choices.includes(value) ? <option value={value}>{value}</option> : null}
-          {choices.map((code) => (
+          {chosen && !choices?.includes(chosen) ? <option value={chosen}>{chosen}</option> : null}
+          {choices?.map((code) => (
             <option key={code} value={code}>
               {code}
             </option>
@@ -97,14 +83,14 @@ export function TeacherPicker({ id, value, onChange }: {
             value={draft}
             onChange={(event) => {
               setDraft(event.target.value);
-              setInvalid(false);
+              setError(null);
             }}
             maxLength={4}
             autoCapitalize="characters"
             autoComplete="off"
             placeholder="Dein Kürzel"
-            aria-invalid={invalid}
-            aria-describedby={invalid ? `${id}-error` : undefined}
+            aria-invalid={error !== null}
+            aria-describedby={error ? `${id}-error` : undefined}
             className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold uppercase text-foreground outline-none placeholder:font-normal placeholder:normal-case placeholder:text-muted focus:border-accent/35 focus:ring-4 focus:ring-accent/10"
           />
           <button type="submit" className="shrink-0 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white">
@@ -112,9 +98,9 @@ export function TeacherPicker({ id, value, onChange }: {
           </button>
         </form>
       ) : null}
-      {invalid ? (
+      {error ? (
         <p id={`${id}-error`} className="text-xs text-warn">
-          Bitte ein Kürzel aus 2–4 Buchstaben eingeben.
+          {error}
         </p>
       ) : null}
     </div>

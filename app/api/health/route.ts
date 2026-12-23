@@ -1,3 +1,4 @@
+import { blockedTeachersNote } from "@/lib/blocked-teachers";
 import { NextResponse } from "next/server";
 import { getCachedSubstitutionData } from "@/lib/cache";
 import { holidayDataProblem, schoolDaysOffNote } from "@/lib/holidays";
@@ -98,7 +99,7 @@ export async function GET() {
       // For information only, they do not change the status.
       notes: [
         ...payload.diagnostics.filter((item) => !payload.warnings.includes(item)),
-        ...[schoolDaysOffNote(schoolToday(Date.now())), roomPlanNote(schoolToday(Date.now()))].filter(
+        ...[schoolDaysOffNote(schoolToday(Date.now())), roomPlanNote(schoolToday(Date.now())), blockedTeachersNote()].filter(
           (note): note is string => note !== null,
         ),
         ...(payload.success && payload.sourceUrl.startsWith(SCHOOL_PLAN_FALLBACK_BASE_URL)
