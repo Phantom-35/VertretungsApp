@@ -35,6 +35,8 @@ function subscribe(listener: () => void) {
   };
 }
 
+export const useRoomPlanIntroSeen = () => useSyncExternalStore(subscribe, seen, () => true);
+
 /** How the button looks in an entry, next to the room. */
 function Example({ room }: { room: string }) {
   return (

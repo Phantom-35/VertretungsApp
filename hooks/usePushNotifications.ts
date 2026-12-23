@@ -55,6 +55,8 @@ async function post(path: string, body: unknown) {
 type Audience = {
   schoolClass: string | null;
   teachers: readonly string[];
+  /** Teacher version: their abbreviation; then nothing about a class is sent. */
+  teacher: string | null;
   notifyGroups: readonly NotifyGroup[];
   eveningSummary: boolean;
   morningSummary: boolean;
@@ -73,6 +75,7 @@ const MAX_ATTEMPTS = 3;
 export function usePushNotifications({
   schoolClass,
   teachers,
+  teacher,
   notifyGroups,
   eveningSummary,
   morningSummary,
@@ -188,7 +191,7 @@ export function usePushNotifications({
   // While on: tell the server about the current class and teachers (also
   // re-registers the device if the server lost it).
   useEffect(() => {
-    if (status !== "on" || !schoolClass) {
+    if (status !== "on" || (!schoolClass && !teacher)) {
       return;
     }
     let cancelled = false;
@@ -199,8 +202,7 @@ export function usePushNotifications({
       }
       const result = await post("/api/push/subscribe", {
         subscription: subscription.toJSON(),
-        schoolClass,
-        teachers: teachersKey ? teachersKey.split(",") : [],
+        ...(teacher ? { teacher } : { schoolClass, teachers: teachersKey ? teachersKey.split(",") : [] }),
         notifyGroups: groupsKey ? groupsKey.split(",") : [],
         eveningSummary,
         morningSummary,
@@ -234,11 +236,11 @@ export function usePushNotifications({
       window.clearTimeout(retryTimer);
       window.removeEventListener("online", retry);
     };
-  }, [status, schoolClass, teachersKey, groupsKey, eveningSummary, morningSummary, eveningSummaryTime, morningSummaryTime, syncRetry]);
+  }, [status, schoolClass, teacher, teachersKey, groupsKey, eveningSummary, morningSummary, eveningSummaryTime, morningSummaryTime, syncRetry]);
 
   const enable = useCallback(async () => {
     const registration = registrationRef.current;
-    if (!publicKey || !schoolClass || !registration) {
+    if (!publicKey || (!schoolClass && !teacher) || !registration) {
       return;
     }
     setBusy(true);
@@ -266,8 +268,7 @@ export function usePushNotifications({
     try {
       const result = await post("/api/push/subscribe", {
         subscription: subscription.toJSON(),
-        schoolClass,
-        teachers,
+        ...(teacher ? { teacher } : { schoolClass, teachers }),
         notifyGroups,
         eveningSummary,
         morningSummary,
@@ -293,6 +294,7 @@ export function usePushNotifications({
     publicKey,
     schoolClass,
     teachers,
+    teacher,
     notifyGroups,
     eveningSummary,
     morningSummary,

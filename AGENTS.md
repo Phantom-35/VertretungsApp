@@ -23,6 +23,11 @@ Repository arbeitet. Sie gehen allgemeinen Gewohnheiten vor.
   Meldung nur an den Betreiber, `lib/source-switch.ts`). So hat es der Nutzer festgelegt.
 - Live: https://vertretung-kag.vercel.app – Vercel deployt **automatisch bei jedem Push auf
   `main`**. Ein Push ist also sofort ein Release für alle Nutzer.
+- **Lehrerversion** in derselben App (`kag:teacher`, `/lehrer`, `lib/teachers.ts`): nur
+  Kürzel, **nie Namen** (auch nicht in Code, Tests oder Commits). KÖH und KOE sind
+  verschiedene Personen. Wechseln immer mit Rückfrage; danach keine Mitteilungen der
+  anderen Seite mehr. Pausenaufsichten kommen nur von der zweiten Schulseite und
+  berühren den Plan nie. Die Lehrerseite von monitor2020 wird nicht benutzt.
 - Impressum/Datenschutz liegen auf einer **separaten** Website
   (https://support-vertretung-kag.vercel.app, eigenes Repository); die App verlinkt nur.
 - Stack: Next.js 16 (App Router), React 19, Tailwind v4, parse5 (Scraper), `web-push`,

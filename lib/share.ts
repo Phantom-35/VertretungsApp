@@ -115,6 +115,9 @@ export function buildShareText({
   return [heading, ...body, ...notes, ...(footer ? [footer] : [])].join("\n\n");
 }
 
+/** The address of the teacher version, for texts shared from it. */
+export const teacherLink = (origin: string) => `${origin}/lehrer`;
+
 /** The app's address opening at a class ("…/?klasse=7B"), for shared texts. */
 export function classLink(origin: string, schoolClass: string) {
   return schoolClass ? `${origin}/?klasse=${encodeURIComponent(schoolClass)}` : `${origin}/`;

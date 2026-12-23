@@ -16,6 +16,10 @@ export function getPushService(): PushService | null {
   return store && vapid ? { store, send: createSender(vapid), publicKey: vapid.publicKey } : null;
 }
 
+/** "die 5A", or "dein Kürzel KRM" in the teacher version. */
+const audienceText = ({ teacher, schoolClass }: { teacher?: string; schoolClass: string }) =>
+  teacher ? `dein Kürzel ${teacher}` : `die ${schoolClass}`;
+
 export type SubscribeResult = { ok: true; created: boolean } | { ok: false; status: number; error: string };
 
 /** Registers a device or updates its class and teachers. */
@@ -38,7 +42,7 @@ export async function subscribe(
       request.subscription,
       {
         title: "Benachrichtigungen sind an",
-        body: `Du bekommst eine Mitteilung, sobald sich der Plan für die ${request.schoolClass} ändert.`,
+        body: `Du bekommst eine Mitteilung, sobald sich der Plan für ${audienceText(request)} ändert.`,
         url: "/",
         tag: "kag-welcome",
       },
@@ -67,6 +71,8 @@ export async function subscribe(
     subscription: request.subscription,
     schoolClass: request.schoolClass,
     teachers: request.teachers,
+    // Also when unset: switching back to the student version removes it.
+    teacher: request.teacher,
     notifyGroups: request.notifyGroups,
     eveningSummary: request.eveningSummary,
     morningSummary: request.morningSummary,
@@ -127,7 +133,7 @@ export async function prepareTest({ store, send }: PushService, endpoint: string
   const deliver = async () => {
     const result = await send(subscriber.subscription, {
       title: "Testnachricht",
-      body: `So sehen Mitteilungen für die ${subscriber.schoolClass} aus.`,
+      body: `So sehen Mitteilungen für ${audienceText(subscriber)} aus.`,
       url: "/",
       tag: "kag-test",
     });

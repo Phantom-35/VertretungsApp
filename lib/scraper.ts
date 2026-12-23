@@ -3,6 +3,7 @@ import { courseTeachers, lessonStart } from "@/lib/entries";
 import { normalizeWhitespace, parseSubstitutionPage } from "@/lib/parser";
 import { SCHOOL_PLAN_BASE_URL, SCHOOL_PLAN_FALLBACK_BASE_URL } from "@/lib/school";
 import { reportPlanSource } from "@/lib/source-switch";
+import { teacherCodes } from "@/lib/teachers";
 import type {
   DayNotice,
   ParsedPage,
@@ -10,6 +11,7 @@ import type {
   FetchedPage,
   SubstitutionEntry,
   SubstitutionPayload,
+  SupervisionPayload,
 } from "@/lib/types";
 
 const BASE_URL = process.env.SUBSTITUTION_BASE_URL ?? SCHOOL_PLAN_BASE_URL;
@@ -19,6 +21,8 @@ const BASE_URL = process.env.SUBSTITUTION_BASE_URL ?? SCHOOL_PLAN_BASE_URL;
  */
 const FALLBACK_BASE_URL =
   process.env.SUBSTITUTION_FALLBACK_URL ?? (process.env.SUBSTITUTION_BASE_URL ? null : SCHOOL_PLAN_FALLBACK_BASE_URL);
+/** Break supervisions are only on the second website (tests name their own). */
+const SUPERVISION_BASE_URL = process.env.SUBSTITUTION_SUPERVISION_URL ?? FALLBACK_BASE_URL;
 const REQUEST_TIMEOUT_MS = 6_000;
 const RETRY_DELAY_MS = 400;
 const MAX_ATTEMPTS = 2;
@@ -442,11 +446,16 @@ async function fetchFrom(base: string): Promise<{ payload: SubstitutionPayload; 
   await reportPlanProblems(problems);
 
   // Rows without a class are kept when they name a lesson and a teacher:
-  // upper-school students with that teacher's course get them.
+  // upper-school students with that teacher's course get them, and so do the
+  // teachers named (also one who only stands in).
   const allEntries = sortEntries(
     fetchedPages
       .flatMap((page) => page.entries)
-      .filter((entry) => entry.className || (/\d/.test(entry.lesson) && courseTeachers(entry).length > 0)),
+      .filter(
+        (entry) =>
+          entry.className ||
+          (/\d/.test(entry.lesson) && (courseTeachers(entry).length > 0 || teacherCodes(entry.substitute).length > 0)),
+      ),
   );
   const classes = Array.from(
     new Set(allEntries.map((entry) => entry.className).filter(Boolean)),
@@ -504,4 +513,36 @@ async function fetchFrom(base: string): Promise<{ payload: SubstitutionPayload; 
           : null,
   };
   return { payload, reason: null };
+}
+
+/**
+ * The break supervisions from the school's second website, for the teacher
+ * version. Read on their own: whatever happens here never touches the plan
+ * (its entries, warnings or notifications). Incomplete counts as failed, so
+ * that a missing supervision is not mistaken for "none".
+ */
+export async function fetchSupervisions(): Promise<SupervisionPayload> {
+  const failure: SupervisionPayload = { success: false, days: [], sourceUpdatedAt: null, entries: [] };
+  if (!SUPERVISION_BASE_URL) {
+    return failure;
+  }
+  const firstPage = await fetchPage(SUPERVISION_BASE_URL, 1);
+  if (firstPage.kind !== "ok") {
+    return failure;
+  }
+  const { pages, failedPages } = await collectPages(
+    SUPERVISION_BASE_URL,
+    parseSubstitutionPage(firstPage.html, 1),
+    [],
+  );
+  if (failedPages > 0 || pages.some((page) => !page.stats.headerFound && page.stats.tableRows > 0)) {
+    return failure;
+  }
+  return {
+    success: true,
+    days: [...new Set(pages.map((page) => page.meta.date).filter((date): date is string => date !== null))].sort(),
+    sourceUpdatedAt:
+      pages.map((page) => page.meta.sourceUpdatedAt).filter((value) => value !== null).sort().at(-1) ?? null,
+    entries: pages.flatMap((page) => page.supervisions).filter((entry) => entry.date !== ""),
+  };
 }

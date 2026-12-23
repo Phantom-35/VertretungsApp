@@ -50,8 +50,11 @@ export function parseSubscription(value: unknown): PushSubscriptionData | null {
 
 export type SubscribeRequest = {
   subscription: PushSubscriptionData;
+  /** Empty when `teacher` is set. */
   schoolClass: string;
   teachers: string[];
+  /** Teacher version: their own abbreviation instead of a class. */
+  teacher?: string;
   notifyGroups: NotifyGroup[];
   eveningSummary: boolean;
   morningSummary: boolean;
@@ -67,12 +70,18 @@ export function parseSubscribeRequest(value: unknown): SubscribeRequest | string
   if (!subscription) {
     return "Ungültige Push-Anmeldung.";
   }
+  const asTeacher = value.teacher !== undefined && value.teacher !== null;
+  const teacher = typeof value.teacher === "string" ? normalizeTeacher(value.teacher) : null;
+  if (asTeacher && !teacher) {
+    return "Ungültiges Kürzel.";
+  }
+  // Either or: in the teacher version nothing about a class is kept.
   const schoolClass =
-    typeof value.schoolClass === "string" ? normalizeSelectedClass(value.schoolClass) : null;
-  if (!schoolClass) {
+    !asTeacher && typeof value.schoolClass === "string" ? normalizeSelectedClass(value.schoolClass) : null;
+  if (!teacher && !schoolClass) {
     return "Unbekannte Klasse.";
   }
-  const rawTeachers = Array.isArray(value.teachers) ? value.teachers : [];
+  const rawTeachers = !asTeacher && Array.isArray(value.teachers) ? value.teachers : [];
   const teachers = Array.from(
     new Set(
       rawTeachers
@@ -82,8 +91,9 @@ export function parseSubscribeRequest(value: unknown): SubscribeRequest | string
   ).slice(0, MAX_TEACHERS);
   return {
     subscription,
-    schoolClass,
+    schoolClass: schoolClass ?? "",
     teachers,
+    ...(teacher ? { teacher } : {}),
     // Older app versions send no choice: everything, no summary.
     notifyGroups: parseNotifyGroups(value.notifyGroups) ?? [...NOTIFY_GROUPS],
     eveningSummary: value.eveningSummary === true,

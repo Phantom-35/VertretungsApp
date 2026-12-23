@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
     KAG_BUILD_ID:
       process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now()),
   },
+  // The address for teachers: the app asks there whether to switch.
+  redirects() {
+    return [{ source: "/lehrer", destination: "/?ansicht=lehrer", permanent: false }];
+  },
   headers() {
     return [
       {

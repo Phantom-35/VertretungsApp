@@ -1,7 +1,8 @@
 /**
  * What the address asks the app for when it opens: a day ("?day=…", from a
  * notification), a class ("?klasse=7B", from a shared plan) and the code in
- * the settings ("?einstellungen=teilen", back from the notice to print). Read once per opening and then removed from the
+ * the settings ("?einstellungen=teilen", back from the notice to print) or
+ * the teacher version ("?ansicht=lehrer", from /lehrer). Read once per opening and then removed from the
  * address, so that a later reload (e.g. for a new version) does not ask again.
  */
 import { isPlanEntryTarget } from "@/lib/plan-target";
@@ -12,9 +13,10 @@ type AddressRequest = {
   slot: string | null;
   schoolClass: string | null;
   settings: string | null;
+  view: string | null;
 };
 
-const KEYS = ["day", "eintrag", "stunde", "klasse", "einstellungen"] as const;
+const KEYS = ["day", "eintrag", "stunde", "klasse", "einstellungen", "ansicht"] as const;
 
 let taken: AddressRequest | null = null;
 
@@ -34,7 +36,7 @@ export function slotFromUrl(url: string) {
   return isPlanEntryTarget(slot) ? slot : null;
 }
 
-const NONE: AddressRequest = { day: null, target: null, slot: null, schoolClass: null, settings: null };
+const NONE: AddressRequest = { day: null, target: null, slot: null, schoolClass: null, settings: null, view: null };
 
 /**
  * The request of this opening: read anew whenever the address carries one
@@ -50,9 +52,10 @@ export function addressRequest(): AddressRequest {
     const slot = slotFromUrl(window.location.href);
     const schoolClass = params.get("klasse");
     const settings = params.get("einstellungen");
+    const view = params.get("ansicht");
     if (!taken || taken.day !== day || taken.target !== target || taken.slot !== slot
-      || taken.schoolClass !== schoolClass || taken.settings !== settings) {
-      taken = { day, target, slot, schoolClass, settings };
+      || taken.schoolClass !== schoolClass || taken.settings !== settings || taken.view !== view) {
+      taken = { day, target, slot, schoolClass, settings, view };
     }
   }
   return taken ?? NONE;

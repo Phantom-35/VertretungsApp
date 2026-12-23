@@ -11,8 +11,11 @@ export type Subscriber = {
   /** Derived from the endpoint, see `subscriberId`. */
   id: string;
   subscription: PushSubscriptionData;
+  /** Empty in the teacher version. */
   schoolClass: string;
   teachers: string[];
+  /** Teacher version: only changes for this abbreviation, none for a class. */
+  teacher?: string;
   createdAt: string;
   updatedAt: string;
   /** Last test notification (ms), to limit how often one can be sent. */

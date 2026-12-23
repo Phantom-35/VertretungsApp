@@ -12,6 +12,25 @@ export type SubstitutionEntry = {
   page: number;
 };
 
+/** A break supervision someone takes over (only on the school's second website). */
+export type Supervision = {
+  date: string;
+  /** "2/3": the break between the 2nd and the 3rd lesson; "0/1": before school. */
+  lesson: string;
+  /** The teacher's abbreviation as in the plan. */
+  teacher: string;
+  /** "05 C-EG", as in the plan. */
+  place: string;
+};
+
+export type SupervisionPayload = {
+  success: boolean;
+  /** The days the source covers: on others nothing is known (not "none"). */
+  days: string[];
+  sourceUpdatedAt: string | null;
+  entries: Supervision[];
+};
+
 export type DayNotice = {
   date: string | null;
   text: string;
@@ -74,6 +93,8 @@ export type ParseStats = {
 export type ParsedPage = {
   meta: PageMetadata;
   entries: SubstitutionEntry[];
+  /** Break supervisions, kept apart: they are nothing for students. */
+  supervisions: Supervision[];
   stats: ParseStats;
 };
 

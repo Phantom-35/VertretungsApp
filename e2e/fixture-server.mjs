@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 const PORT = Number(process.env.FIXTURE_PORT ?? 3199);
 const DIR = join(import.meta.dirname, "..", "tests", "fixtures", "untis-2026-10-08");
+/** A page of the school's second website: only there are the break supervisions. */
+const SECOND_SITE = join(import.meta.dirname, "..", "tests", "fixtures", "vertretung-2026-10-16", "subst_003.htm");
 const LATIN1 = new TextDecoder("windows-1252");
 
 /** page number -> list of [find, replace] */
@@ -59,6 +61,14 @@ createServer(async (request, response) => {
       overrides = new Map();
       feedback = [];
       response.writeHead(204).end();
+      return;
+    }
+    if (path === "/aufsicht/subst_001.htm") {
+      // Moved to the saved plan's Thursday; one supervision has a teacher.
+      const html = LATIN1.decode(await readFile(SECOND_SITE))
+        .replace("2.11.2026 Montag", "8.10.2026 Donnerstag")
+        .replace(/(>2\/3<.*?)\?\?\?/, "$1KOC");
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
       return;
     }
     const name = path.slice(1);
