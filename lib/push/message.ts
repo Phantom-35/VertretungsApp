@@ -1,6 +1,7 @@
 import {
   displayType,
   entryForStudent,
+  formatClassName,
   getEntryKind,
   isCourseClass,
   isOpenRoom,
@@ -21,6 +22,7 @@ import {
   type NotifyGroup,
 } from "@/lib/notify";
 import { NEXT_DAY_FROM_HOUR, daysBetween, schoolHour, schoolMinutes, schoolToday } from "@/lib/time";
+import { entryForTeacher, teacherDuty } from "@/lib/teachers";
 import type { PlanDiff } from "@/lib/push/diff";
 
 export type Change =
@@ -49,9 +51,22 @@ const MAX_LINES = 4;
 export type Audience = {
   schoolClass: string;
   teachers: readonly string[];
+  /** Teacher version: changes for this abbreviation instead of a class. */
+  teacher?: string;
   /** Kinds of changes to notify about; all when missing. */
   notifyGroups?: readonly NotifyGroup[];
 };
+
+/** Whether an entry is about a subscriber, whatever the day. */
+function isFor(entry: KeyedEntry, { schoolClass, teachers, teacher }: Audience) {
+  return teacher
+    ? entryForTeacher(entry, teacher)
+    : entryForStudent(entry, schoolClass, isCourseClass(schoolClass) ? teachers : []);
+}
+
+/** What the titles name: "5A", or the teacher's abbreviation. */
+export const audienceName = ({ schoolClass, teacher }: Pick<Audience, "schoolClass" | "teacher">) =>
+  teacher ?? schoolClass;
 
 /**
  * Whether a change matters to a subscriber: their class (and courses, in the
@@ -61,10 +76,7 @@ export function isRelevant(entry: KeyedEntry, audience: Audience, now: number) {
   const today = schoolToday(now);
   const dayAhead =
     entry.date > today || (entry.date === today && schoolHour(now) < NEXT_DAY_FROM_HOUR);
-  const teachers = isCourseClass(audience.schoolClass) ? audience.teachers : [];
-  return (
-    dayAhead && entryForStudent(entry, audience.schoolClass, teachers)
-  );
+  return dayAhead && isFor(entry, audience);
 }
 
 /**
@@ -157,20 +169,44 @@ function details(entry: KeyedEntry) {
   }
 }
 
-/** "🔄 Vertretung · ROE → JUB" */
-function describeShort(entry: KeyedEntry, type = displayType(entry.type)) {
-  return [type, ...details(entry)].filter(Boolean).join(" · ");
+/** "🔄 Vertretung · ROE → JUB"; for a teacher "Du vertrittst SVA · 5A · Raum 004". */
+function describeShort(entry: KeyedEntry, type = displayType(entry.type), teacher?: string) {
+  if (!teacher) {
+    return [type, ...details(entry)].filter(Boolean).join(" · ");
+  }
+  const className = formatClassName(entry.className);
+  const text = entry.text ? shorten(entry.text) : "";
+  if (teacherDuty(entry, teacher) === "covers") {
+    return [
+      entry.teacher ? `Du vertrittst ${entry.teacher}` : "Du bist eingeteilt",
+      // Not only a substitution: "Betreuung", "Klausur" …
+      ...(type === "Vertretung" ? [] : [type]),
+      className,
+      roomLabel(entry.room),
+      text,
+    ].filter(Boolean).join(" · ");
+  }
+  const substitutes = entry.substitute && entry.substitute !== entry.teacher && entry.substitute !== teacher;
+  return [
+    type,
+    className,
+    substitutes ? (isOpenSubstitute(entry.substitute) ? "Vertretung noch offen" : `durch ${entry.substitute}`) : "",
+    // Where matters only when the teacher is there themselves.
+    substitutes ? "" : roomLabel(entry.room),
+    text,
+  ].filter(Boolean).join(" · ");
 }
 
 /** A change without lesson and day, e.g. ["❌", "Entfall statt Vertretung · RUK"]. */
-function describeChange(change: Change): [symbol: string, text: string] {
+function describeChange(change: Change, teacher?: string): [symbol: string, text: string] {
   switch (change.kind) {
     case "added":
-      return [entrySymbol(change.entry), describeShort(change.entry)];
+      return [entrySymbol(change.entry), describeShort(change.entry, undefined, teacher)];
     case "changed":
       // The school has now set the room it had left open ("???"): said so
       // plainly instead of "Raumänderung statt Raumänderung".
       if (
+        !teacher &&
         change.entry.type === change.previous.type &&
         isOpenRoom(change.previous.room) &&
         change.entry.room &&
@@ -191,9 +227,15 @@ function describeChange(change: Change): [symbol: string, text: string] {
           displayType(change.entry.type) === displayType(change.previous.type)
             ? `${displayType(change.entry.type)} geändert`
             : `${displayType(change.entry.type)} statt ${displayType(change.previous.type)}`,
+          teacher,
         ),
       ];
     case "removed": {
+      if (teacher && teacherDuty(change.entry, teacher) === "covers") {
+        // Someone else may take over, or the lesson is cancelled: only that
+        // this teacher is free again is certain.
+        return ["✅", ["Du bist nicht mehr eingeteilt", formatClassName(change.entry.className)].filter(Boolean).join(" · ")];
+      }
       // A lesson that was off takes place after all: said so plainly (the old
       // "back to normal (cancellation withdrawn)" was a double negation).
       const kind = getEntryKind(change.entry.type);
@@ -206,18 +248,20 @@ function describeChange(change: Change): [symbol: string, text: string] {
 
 /** One notification for all of a subscriber's changes found in one check. */
 export function buildNotification(
-  schoolClass: string,
+  audience: string | Pick<Audience, "schoolClass" | "teacher">,
   changes: Change[],
   now: number,
 ): PushPayload {
+  const { teacher } = typeof audience === "string" ? {} : audience;
+  const name = typeof audience === "string" ? audience : audienceName(audience);
   const first = changes[0].entry;
   const target = changes.slice(0, MAX_LINES).find((change) => change.kind !== "removed")?.entry;
   const url = target ? notificationEntryUrl(target) : `/?day=${first.date}`;
 
   if (changes.length === 1) {
     return {
-      title: `${schoolClass} · ${dayLabel(first.date, now)} ${lessonLabel(first.lesson)}`,
-      body: describeChange(changes[0]).join(" "),
+      title: `${name} · ${dayLabel(first.date, now)} ${lessonLabel(first.lesson)}`,
+      body: describeChange(changes[0], teacher).join(" "),
       url,
       badgeCount: 1,
     };
@@ -226,15 +270,15 @@ export function buildNotification(
   // All on one day: the day goes into the title instead of every line.
   const oneDay = changes.every((change) => change.entry.date === first.date);
   const lines = changes.slice(0, MAX_LINES).map((change) => {
-    const [symbol, text] = describeChange(change);
+    const [symbol, text] = describeChange(change, teacher);
     const lesson = lessonLabel(change.entry.lesson);
     return `${symbol} ${oneDay ? lesson : `${dayLabel(change.entry.date, now)} ${lesson}`}: ${text}`;
   });
   const rest = changes.length - MAX_LINES;
   return {
     title: oneDay
-      ? `${schoolClass} · ${dayLabel(first.date, now)}: ${changes.length} Änderungen`
-      : `${schoolClass}: ${changes.length} Änderungen`,
+      ? `${name} · ${dayLabel(first.date, now)}: ${changes.length} Änderungen`
+      : `${name}: ${changes.length} Änderungen`,
     body: [...lines, ...(rest > 0 ? [`… und ${rest} weitere`] : [])].join("\n"),
     url,
     badgeCount: changes.length,
@@ -301,13 +345,13 @@ export function buildSummary(
   date: string,
   now: number,
 ): PushPayload {
-  const teachers = isCourseClass(audience.schoolClass) ? audience.teachers : [];
+  const name = audienceName(audience);
   // The same row on two pages is one change (as for the notifications).
   const unique = [...new Map(entries.map((entry) => [entryKey(entry), entry])).values()];
   const own = unique
     .filter(
       (entry) =>
-        entry.date === date && entryForStudent(entry, audience.schoolClass, teachers),
+        entry.date === date && isFor(entry, audience),
     )
     .sort((left, right) => lessonStart(left.lesson) - lessonStart(right.lesson));
   const day = dayLabel(date, now);
@@ -317,15 +361,15 @@ export function buildSummary(
   const tag = `kag-summary-${schoolHour(now) < 12 ? "morning" : "evening"}-${date}`;
 
   if (own.length === 0) {
-    return { title: `${audience.schoolClass} · ${day}`, body: "Keine Änderungen eingetragen.", url, tag };
+    return { title: `${name} · ${day}`, body: "Keine Änderungen eingetragen.", url, tag };
   }
 
   const lines = own
     .slice(0, MAX_LINES)
-    .map((entry) => `${entrySymbol(entry)} ${lessonLabel(entry.lesson)}: ${describeShort(entry)}`);
+    .map((entry) => `${entrySymbol(entry)} ${lessonLabel(entry.lesson)}: ${describeShort(entry, undefined, audience.teacher)}`);
   const rest = own.length - MAX_LINES;
   return {
-    title: `${audience.schoolClass} · ${day}: ${own.length === 1 ? "1 Änderung" : `${own.length} Änderungen`}`,
+    title: `${name} · ${day}: ${own.length === 1 ? "1 Änderung" : `${own.length} Änderungen`}`,
     body: [...lines, ...(rest > 0 ? [`… und ${rest} weitere`] : [])].join("\n"),
     url: notificationEntryUrl(own[0]),
     tag,

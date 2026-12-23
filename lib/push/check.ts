@@ -22,6 +22,7 @@ import {
 import type { SendPush } from "@/lib/push/sender";
 import type { PushStore, Subscriber } from "@/lib/push/store";
 import { sendDeviceReport, sendReminders, watchPlanSize } from "@/lib/push/watch";
+import { collectTeacherCodes } from "@/lib/push/teacher-codes";
 import { SCHOOL_PLAN_FALLBACK_BASE_URL } from "@/lib/school";
 import { schoolToday } from "@/lib/time";
 import type { SubstitutionPayload } from "@/lib/types";
@@ -203,7 +204,8 @@ export async function runPushCheck({
     const subscribers = needsSubscribers ? await store.listSubscribers() : [];
     // Load recipients before recording changes. A failed read must leave
     // the previous state for the next run to compare against.
-    if (!previous || !sameState(previous, diff.state)) {
+    const planChanged = !previous || !sameState(previous, diff.state);
+    if (planChanged) {
       await store.savePlanState(diff.state);
     }
     // Record before sending to avoid duplicate messages on an interrupted run.
@@ -234,7 +236,7 @@ export async function runPushCheck({
         (change) => !getsSummary || change.kind === "removed" || change.entry.date !== summary.day,
       );
       if (changes.length > 0) {
-        const result = await deliver(subscriber, buildNotification(subscriber.schoolClass, changes, now));
+        const result = await deliver(subscriber, buildNotification(subscriber, changes, now));
         if (result === "gone") {
           return;
         }
@@ -259,6 +261,11 @@ export async function runPushCheck({
 
     for (let index = 0; index < subscribers.length; index += PARALLEL_SENDS) {
       await Promise.all(subscribers.slice(index, index + PARALLEL_SENDS).map(notifySafely));
+    }
+    // Only when the plan changed (nothing new to find otherwise, and no extra
+    // Redis command on the many idle checks), after the notifications.
+    if (planChanged) {
+      await collectTeacherCodes(store, plan.entries, schoolToday(now), tell).catch(() => undefined);
     }
     // Something to send, but nothing arrived anywhere: worth a warning.
     if (stats.failed > 0 && stats.notified + stats.summaries === 0) {

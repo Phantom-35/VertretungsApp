@@ -527,6 +527,7 @@ test("Android Chrome can enable push, schedule a test and recover an expired reg
     await android.addInitScript(() => {
       localStorage.setItem("kag:onboarded", "1");
       localStorage.setItem("kag:room-plan-intro", "1");
+      localStorage.setItem("kag:teacher-intro", "1");
       localStorage.setItem("kag:selected-class", "5A");
     });
     const page = await android.newPage();
@@ -548,5 +549,39 @@ test("Android Chrome can enable push, schedule a test and recover an expired reg
   } finally {
     await android.close();
     await fake.close();
+  }
+});
+
+test("switching to the teacher version and back moves the notifications", async ({ page, context }) => {
+  const service = await startFakePushService();
+  try {
+    const phone = createDevice(`${service.url}/role`);
+    await useDevice(context, phone);
+    await page.goto("/");
+    await chooseClass(page, "5A");
+    const group = page.getByRole("group", { name: "Benachrichtigungen", exact: true });
+    await group.getByRole("button", { name: "Einschalten" }).click();
+    await expect(group).toContainText("Benachrichtigungen an für 5A");
+
+    const dialog = page.getByRole("dialog", { name: /version wechseln\?$/ });
+    const sent = () =>
+      page.waitForRequest((request) => request.url().endsWith("/api/push/subscribe")).then((request) => request.postDataJSON());
+    await page.goto("/lehrer");
+    await expect(dialog).toContainText("Benachrichtigungen der Schülerversion kommen keine mehr");
+    await dialog.getByLabel("Mein Kürzel").selectOption("KRM");
+    const [asTeacher] = await Promise.all([sent(), dialog.getByRole("button", { name: /^Ja, Lehrerversion/ }).click()]);
+    expect(asTeacher).toMatchObject({ teacher: "KRM" });
+    expect(asTeacher).not.toHaveProperty("schoolClass");
+    await expect(group).toContainText("Benachrichtigungen an für KRM");
+
+    await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+    await page.getByRole("button", { name: /Zur Schülerversion wechseln/ }).click();
+    await expect(dialog).toContainText("Für KRM kommen keine Benachrichtigungen mehr");
+    const [asStudent] = await Promise.all([sent(), dialog.getByRole("button", { name: "Ja, Schülerversion (5A)" }).click()]);
+    expect(asStudent).toMatchObject({ schoolClass: "5A" });
+    expect(asStudent).not.toHaveProperty("teacher");
+    await expect(group).toContainText("Benachrichtigungen an für 5A");
+  } finally {
+    await service.close();
   }
 });

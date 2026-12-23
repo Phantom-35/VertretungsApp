@@ -15,12 +15,15 @@ import { RefreshStatus } from "@/components/RefreshStatus";
 import { ShareButton } from "@/components/ShareButton";
 import { SubstitutionCard } from "@/components/SubstitutionCard";
 import { InstallReminder } from "@/components/InstallReminder";
-import { RoomPlanIntro } from "@/components/RoomPlanIntro";
+import { RoleDialog } from "@/components/RoleDialog";
+import { RoomPlanIntro, useRoomPlanIntroSeen } from "@/components/RoomPlanIntro";
 import { RoomPlanSheet } from "@/components/RoomPlanSheet";
 import { NotificationSettings } from "@/components/NotificationSettings";
 import { NotificationPlanNotice } from "@/components/NotificationPlanNotice";
 import { Onboarding } from "@/components/Onboarding";
 import { TeacherHint } from "@/components/TeacherFilter";
+import { TeacherIntro, markTeacherIntroSeen } from "@/components/TeacherIntro";
+import { EntryGroups, SupervisionCard, TeacherCard, TeacherSourceNote } from "@/components/TeacherView";
 import { SettingsSheet, type SettingsFocus } from "@/components/SettingsSheet";
 import { acknowledgeNewEntry, useAcknowledgedEntries, useSeenBaseline } from "@/hooks/useNewEntries";
 import { useNow, useOpened } from "@/hooks/useNow";
@@ -31,6 +34,8 @@ import { useMyClass, useViewedClass } from "@/hooks/useSelectedClass";
 import { useSettings } from "@/hooks/useSettings";
 import { useStoredList } from "@/hooks/useStoredList";
 import { useSubstitutionData } from "@/hooks/useSubstitutionData";
+import { useSupervisions } from "@/hooks/useSupervisions";
+import { useTeacher } from "@/hooks/useTeacher";
 import { useWideScreen } from "@/hooks/useWideScreen";
 import {
   SCHOOL_CLASSES,
@@ -48,7 +53,8 @@ import { addressRequest, clearAddressRequest, dayFromUrl, slotFromUrl, targetFro
 import { freeUntil, holidayBreakAt, nextSchoolDay, publicHolidayName } from "@/lib/holidays";
 import { firstKnownRoom } from "@/lib/rooms";
 import { entryKey, findNewKeys } from "@/lib/seen";
-import { buildShareText, classLink } from "@/lib/share";
+import { buildShareText, classLink, teacherLink } from "@/lib/share";
+import { entryForTeacher } from "@/lib/teachers";
 import { NEXT_DAY_FROM_HOUR, daysBetween, isLessonOver, pickDefaultDate, schoolHour, schoolToday } from "@/lib/time";
 import type { PlanDay, SubstitutionPayload } from "@/lib/types";
 
@@ -63,6 +69,8 @@ const noSubscribe = () => () => undefined;
 const dayInAddress = () => addressRequest().day;
 /** "?einstellungen=teilen": back from the notice to print, to the code in the settings. */
 const settingsInAddress = () => addressRequest().settings;
+/** "?ansicht=lehrer": from /lehrer, to the question whether to switch. */
+const viewInAddress = () => addressRequest().view;
 
 /** Last check older than this (while online): shown in the warning colour. */
 const CHECK_STALE_MS = 30 * 60_000;
@@ -75,11 +83,14 @@ const cardClassName =
 
 function EmptyDay({
   selectedClass,
+  teacher,
   dayLabel,
   filtered,
   getShareText,
 }: {
   selectedClass: string;
+  /** Teacher version: about this abbreviation. */
+  teacher: string | null;
   dayLabel: string;
   /** Only the student's own courses are shown. */
   filtered: boolean;
@@ -91,7 +102,7 @@ function EmptyDay({
         Keine Änderungen
       </p>
       <p className="mt-2 text-sm leading-6 text-muted">
-        {dayLabel} sind {filtered ? `für deine Kurse in der ${selectedClass}` : `für die ${selectedClass}`}{" "}
+        {dayLabel} sind {teacher ? `für dich (${teacher})` : filtered ? `für deine Kurse in der ${selectedClass}` : `für die ${selectedClass}`}{" "}
         keine Änderungen eingetragen.
       </p>
       <div className="mt-4 flex justify-center">
@@ -108,11 +119,16 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   // another class only looked at until the app is closed.
   const [myClass, setMyClass] = useMyClass();
   const [viewedClass, setViewedClass] = useViewedClass();
-  const selectedClass = viewedClass ?? myClass;
+  // Teacher version: the own abbreviation takes the place of the class, which
+  // stays stored for switching back.
+  const [teacher, setTeacher] = useTeacher();
+  const selectedClass = teacher ? null : (viewedClass ?? myClass);
+  /** Whose plan is on screen: the class or the teacher (undefined: not known yet). */
+  const planFor = teacher === undefined ? undefined : (teacher ?? selectedClass);
   const courseFilterKey = `kag:teachers:${selectedClass ?? ""}`;
   const [storedTeachers, setTeachers] = useStoredList(courseFilterKey);
   const [myStoredTeachers, setMyTeachers] = useStoredList(`kag:teachers:${myClass ?? ""}`);
-  const myTeachers = myClass && isCourseClass(myClass) ? myStoredTeachers : [];
+  const myTeachers = !teacher && myClass && isCourseClass(myClass) ? myStoredTeachers : [];
   const [showOtherCourses, setShowOtherCourses] = useState(false);
   const now = useNow();
   const seenBaseline = useSeenBaseline(data);
@@ -121,6 +137,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const push = usePushNotifications({
     schoolClass: myClass ?? null,
     teachers: myTeachers,
+    teacher: teacher ?? null,
     notifyGroups: settings.notifyGroups,
     eveningSummary: settings.eveningSummary,
     morningSummary: settings.morningSummary,
@@ -133,6 +150,13 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   if (!onboarding.done && !introducedNow) {
     setIntroducedNow(true);
   }
+  // One note per opening: the one about teachers waits for the next one.
+  const roomPlanIntroSeen = useRoomPlanIntroSeen();
+  const [roomPlanIntroNow, setRoomPlanIntroNow] = useState(false);
+  if (!roomPlanIntroSeen && !roomPlanIntroNow) {
+    setRoomPlanIntroNow(true);
+  }
+  const supervisions = useSupervisions(Boolean(teacher), data?.lastUpdated ?? null);
   // Computer or tablet in landscape: a view of its own (phones never get it).
   const wide = useWideScreen();
   // The sections glide in when the app opens, not when one appears later.
@@ -148,6 +172,30 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const [addressHandled, setAddressHandled] = useState(false);
   // Once closed (or the settings opened otherwise), it no longer applies.
   const opensFromAddress = shareInAddress && !addressHandled;
+  // The question whether to switch the version: from the settings, the
+  // introduction, the note about it, or /lehrer (unless already there).
+  const asksForTeacher = useSyncExternalStore(noSubscribe, viewInAddress, () => null) === "lehrer";
+  const [askRole, setAskRole] = useState(false);
+  const [roleAddressHandled, setRoleAddressHandled] = useState(false);
+  const roleDialogOpen = askRole || (asksForTeacher && !roleAddressHandled && teacher === null);
+  const closeRoleDialog = () => {
+    setAskRole(false);
+    setRoleAddressHandled(true);
+  };
+  const switchRole = (next: { teacher: string } | { schoolClass: string }) => {
+    closeRoleDialog();
+    setSettingsOpen(false);
+    setAddressHandled(true);
+    setShowOtherCourses(false);
+    setViewedClass(null);
+    if ("teacher" in next) {
+      setTeacher(next.teacher);
+    } else {
+      setMyClass(next.schoolClass);
+      setTeacher(null);
+    }
+    window.scrollTo({ top: 0 });
+  };
   // Read at this opening; then out of the address, so that a reload (also
   // the one for a new version) does not jump to that day or open the
   // settings again.
@@ -159,13 +207,14 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   // (e.g. parents opening their child's class). Once the class is known.
   const classFromLink = useRef(true);
   useEffect(() => {
-    if (myClass === undefined || !classFromLink.current) {
+    if (myClass === undefined || teacher === undefined || !classFromLink.current) {
       return;
     }
     classFromLink.current = false;
     const linked = addressRequest().schoolClass;
     const schoolClass = linked ? normalizeSelectedClass(linked) : null;
-    if (!schoolClass) {
+    // In the teacher version there is no class to show.
+    if (!schoolClass || teacher) {
       return;
     }
     if (!myClass) {
@@ -173,7 +222,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
     } else if (schoolClass !== myClass) {
       setViewedClass(schoolClass);
     }
-  }, [myClass, setMyClass, setViewedClass]);
+  }, [myClass, teacher, setMyClass, setViewedClass]);
   const openSettings = (focus: SettingsFocus = null) => {
     setAddressHandled(true);
     setSettingsFocus(focus);
@@ -363,7 +412,9 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
       : "–";
 
   const classEntries =
-    data && selectedClass
+    data && teacher
+      ? data.entries.filter((entry) => entryForTeacher(entry, teacher)).sort(compareEntries)
+      : data && selectedClass
       ? data.entries
           // A classless row only if it is one of the chosen courses (see classlessEntryFor).
           .filter((entry) =>
@@ -380,7 +431,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const isOnDay = (entry: { date: string }, date: string | null) =>
     !date || !entry.date || entry.date === date;
   const onSelectedDay = (entry: { date: string }) => now !== null && isOnDay(entry, selectedDate);
-  const countsByDate = selectedClass
+  const countsByDate = planFor
     ? new Map(
         days.map((day) => [
           day.date,
@@ -405,14 +456,14 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   const newKeys = settings.showNewBadges
     ? findNewKeys(seenBaseline, visibleEntries, acknowledgedNew)
     : new Set<string>();
-  const { listRef, jumpToNew } = useNewEntryJump(`${selectedClass}:${selectedDate}`);
+  const { listRef, jumpToNew } = useNewEntryJump(`${planFor}:${selectedDate}`);
   const {
     queue: queueNotification, cancel: cancelNotification, notice: planNotice,
     dismiss: dismissPlanNotice, openReplacement,
   } = useNotificationJump(
     forceRefresh,
     selectedDate,
-    Boolean(selectedClass && !viewedClass),
+    Boolean(teacher || (selectedClass && !viewedClass)),
     Boolean(data?.success && !data.stale && !data.error && !fromDevice && !connectionError && !showsPendingDay),
   );
   useEffect(() => {
@@ -443,7 +494,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   }, [cancelNotification, chooseDate, dismissPlanNotice, forceRefresh, queueNotification, setViewedClass]);
   // Other days with something new: a small dot on their tab.
   const newDates = new Set(
-    settings.showNewBadges && selectedClass
+    settings.showNewBadges && planFor
       ? days
           .filter((day) => day.date !== selectedDate)
           .filter(
@@ -481,18 +532,20 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   // The day's changes as text for messengers (also "no changes").
   const getShareText = () =>
     buildShareText({
-      schoolClass: selectedClass ?? "",
+      schoolClass: planFor ?? "",
       dayLabel: selectedDay ? dateLabel : "aktueller Plan",
       entries: visibleEntries,
       ownCoursesOnly: teachers.length > 0 && !showOtherCourses,
-      viewingOther: Boolean(viewedClass && myClass && viewedClass !== myClass),
+      viewingOther: !teacher && Boolean(viewedClass && myClass && viewedClass !== myClass),
       sourceUpdated: data?.sourceUpdatedAt ? formatTimestamp(data.sourceUpdatedAt, now) : null,
-      appUrl: classLink(window.location.origin, selectedClass ?? ""),
+      appUrl: teacher ? teacherLink(window.location.origin) : classLink(window.location.origin, selectedClass ?? ""),
       notices: visibleNotices,
     });
   // Told once, over everything, when the app opens; not right after the
   // introduction (that is enough for one visit) and not over the settings.
-  const showRoomPlanIntro = onboarding.done && !introducedNow && !settingsOpen && !opensFromAddress;
+  const showRoomPlanIntro = onboarding.done && !introducedNow && !settingsOpen && !opensFromAddress && !roleDialogOpen;
+  // Not for someone using it already, nor on top of the other note.
+  const showTeacherIntro = showRoomPlanIntro && teacher === null && roomPlanIntroSeen && !roomPlanIntroNow;
   const exampleRoom = firstKnownRoom(visibleEntries.map((entry) => entry.room));
   const emptyDayLabel = selectedDay
     ? `Am ${selectedDay.dayLabel ?? formatPlanDateLabel(selectedDay.date, null)}`
@@ -514,9 +567,11 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           showInstallReminder={onboarding.done}
           onRefresh={() => void forceRefresh()}
           onOpenSettings={openSettings}
-          selectedClass={selectedClass}
-          myClass={myClass}
-          viewingOther={Boolean(viewedClass && myClass && viewedClass !== myClass)}
+          selectedClass={planFor}
+          teacher={teacher ?? null}
+          supervisions={supervisions}
+          myClass={teacher ? null : myClass}
+          viewingOther={!teacher && Boolean(viewedClass && myClass && viewedClass !== myClass)}
           onChooseClass={chooseClass}
           classes={SCHOOL_CLASSES}
           courseFilter={
@@ -529,7 +584,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           shownEntries={shownEntries}
           push={push}
           notificationAudience={
-            myClass ? `${myClass}${myTeachers.length > 0 ? ` (${myTeachers.join(", ")})` : ""}` : null
+            teacher ? teacher : myClass ? `${myClass}${myTeachers.length > 0 ? ` (${myTeachers.join(", ")})` : ""}` : null
           }
           days={tabDays}
           pendingDate={pendingDate}
@@ -553,7 +608,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             className={`${opening ? "app-enter " : ""}mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-5 wide:invisible`}
           >
             <Header
-              selectedClass={selectedClass}
+              selectedClass={planFor}
               dateLabel={dateLabel}
               weekLabel={holidayMode ? null : (selectedDay?.weekLabel ?? null)}
               dateIsPast={!holidayMode && selectedDate !== null && isPastDate(selectedDate, now)}
@@ -569,6 +624,11 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             {/* Not during the introduction, which has its own install step. */}
             {onboarding.done ? <InstallReminder /> : null}
 
+            {teacher ? (
+              <TeacherCard teacher={teacher} onChange={() => openSettings()}>
+                <NotificationSettings push={push} schoolClass={teacher} teachers={[]} onOpenSettings={openSettings} />
+              </TeacherCard>
+            ) : (
             <ClassSelector
               classes={SCHOOL_CLASSES}
               selectedClass={selectedClass}
@@ -596,6 +656,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 />
               )}
             </ClassSelector>
+            )}
 
             {data ? (
               <RefreshStatus
@@ -632,13 +693,14 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             ) : null}
 
             {!holidayMode ? <NoticesCard notices={visibleNotices} /> : null}
+            {teacher && data && !holidayMode ? <TeacherSourceNote sourceUrl={data.sourceUrl} /> : null}
 
             {/* Read out after switching day or class: a short summary, not the whole list. */}
             <p role="status" className="sr-only">
               {showsPendingDay
                 ? `${dateLabel}: Plan noch nicht online`
-                : !holidayMode && data && selectedClass && selectedDay
-                ? `${selectedClass}, ${dateLabel}: ${
+                : !holidayMode && data && planFor && selectedDay
+                ? `${planFor}, ${dateLabel}: ${
                     visibleEntries.length === 0
                       ? "keine Änderungen"
                       : visibleEntries.length === 1
@@ -656,7 +718,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             >
               {!data && isBusy ? <LoadingState /> : null}
 
-              {holidayMode && holiday && selectedClass !== null ? (
+              {holidayMode && holiday && planFor !== null ? (
                 <HolidayCard
                   holiday={holiday}
                   today={today}
@@ -685,7 +747,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 </div>
               ) : null}
 
-              {data && selectedClass === null ? (
+              {data && planFor === null ? (
                 <div className={cardClassName}>
                   <p className="text-lg font-semibold tracking-[-0.03em] text-foreground">
                     Wähle deine Klasse
@@ -710,7 +772,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 </div>
               ) : null}
 
-              {!holidayMode && !showsPendingDay && data && selectedClass ? (
+              {!holidayMode && !showsPendingDay && data && planFor ? (
                 <DaySummary
                   entries={visibleEntries}
                   newCount={newKeys.size}
@@ -719,25 +781,26 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                   showingOtherCourses={showOtherCourses}
                   onToggleOtherCourses={() => setShowOtherCourses((value) => !value)}
                   getShareText={getShareText}
-                  courses={selectedClass ? isCourseClass(selectedClass) : false}
+                  courses={teacher ? true : selectedClass ? isCourseClass(selectedClass) : false}
                 />
               ) : null}
 
-              {!holidayMode && !showsPendingDay && data && selectedClass ? (
+              {!holidayMode && !showsPendingDay && data && planFor ? (
                 visibleEntries.length > 0 ? (
                   // Many changes (e.g. the upper school): smaller cards, closer together.
                   <div ref={listRef} className={compactCards ? "space-y-2.5" : "space-y-4"}>
-                    {visibleEntries.map((entry, index) => (
+                    <EntryGroups heading="h2" entries={visibleEntries} teacher={teacher ?? null} render={(entry, index) => (
                       <SubstitutionCard
                         key={cardKeys[index]}
                         entry={entry}
                         isNew={newKeys.has(entryKey(entry))}
                         onNewSeen={() => acknowledgeNewEntry(entryKey(entry))}
                         showClassName={formatClassName(entry.className) !== selectedClass}
+                        classLine={Boolean(teacher)}
                         compact={compactCards}
                         over={now !== null && isLessonOver(entry, now)}
                       />
-                    ))}
+                    )} />
                   </div>
                 ) : tabDays.length === 0 ? (
                   // No day in the plan at all (none uploaded, or no date readable):
@@ -748,12 +811,17 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                   </div>
                 ) : (
                   <EmptyDay
-                    selectedClass={selectedClass}
+                    selectedClass={planFor}
+                    teacher={teacher ?? null}
                     dayLabel={emptyDayLabel}
                     filtered={teachers.length > 0 && !showOtherCourses}
                     getShareText={getShareText}
                   />
                 )
+              ) : null}
+
+              {teacher && data && !holidayMode && !showsPendingDay && selectedDate ? (
+                <SupervisionCard heading="h2" state={supervisions} teacher={teacher} date={selectedDate} now={now} />
               ) : null}
             </section>
 
@@ -768,7 +836,10 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           setSettingsOpen(false);
         }}
         focus={opensFromAddress ? "share" : settingsFocus}
-        notifications={{ push, schoolClass: myClass ?? null, teachers: myTeachers }}
+        notifications={{ push, schoolClass: teacher ?? myClass ?? null, teachers: myTeachers }}
+        teacher={teacher ?? null}
+        onChooseTeacher={setTeacher}
+        onSwitchRole={() => setAskRole(true)}
         courseFilter={
           // The upper-school class on screen; otherwise the own one, whose
           // courses the notifications are about.
@@ -783,7 +854,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                   setTeachers(value);
                 },
               }
-            : myClass && isCourseClass(myClass)
+            : !teacher && myClass && isCourseClass(myClass)
               ? {
                   schoolClass: myClass,
                   own: true,
@@ -814,12 +885,15 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           onboarding.restart();
         }}
       />
-      <RoomPlanSheet myClass={myClass ?? null} />
+      <RoomPlanSheet myClass={teacher ? null : (myClass ?? null)} />
       {planNotice ? <NotificationPlanNotice notice={planNotice} onClose={dismissPlanNotice} onJump={openReplacement} /> : null}
       <RoomPlanIntro ready={showRoomPlanIntro} exampleRoom={exampleRoom} />
+      <TeacherIntro ready={showTeacherIntro} onSwitch={() => setAskRole(true)} />
       {!onboarding.done ? (
         <Onboarding
           myClass={myClass ?? null}
+          teacher={teacher ?? null}
+          onSwitchRole={() => setAskRole(true)}
           onChooseClass={chooseMyClass}
           courseTeachers={myStoredTeachers}
           courseSuggestions={myTeacherSuggestions}
@@ -828,9 +902,23 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             setMyTeachers(value);
           }}
           push={push}
-          onFinish={onboarding.finish}
+          onFinish={() => {
+            // It offered the teacher version already: no extra note next time.
+            markTeacherIntroSeen();
+            onboarding.finish();
+          }}
         />
       ) : null}
+      {/* After the others: it opens on top of the settings or the introduction. */}
+      <RoleDialog
+        open={roleDialogOpen}
+        teacher={teacher ?? null}
+        myClass={myClass ?? null}
+        notificationsOn={push.status === "on"}
+        onSwitchToTeacher={(value) => switchRole({ teacher: value })}
+        onSwitchToStudent={(schoolClass) => switchRole({ schoolClass })}
+        onClose={closeRoleDialog}
+      />
     </>
   );
 }

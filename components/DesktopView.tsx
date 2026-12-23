@@ -11,10 +11,12 @@ import { NoticesCard } from "@/components/NoticesCard";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import type { SettingsFocus } from "@/components/SettingsSheet";
 import { ShareButton } from "@/components/ShareButton";
+import { EntryGroups, SupervisionCard, TeacherSourceNote } from "@/components/TeacherView";
 import { SubstitutionCard } from "@/components/SubstitutionCard";
 import { RoomPlanHeaderButton } from "@/components/RoomText";
 import { SettingsButton, ThemeToggle } from "@/components/ThemeSettings";
 import type { PushControls } from "@/hooks/usePushNotifications";
+import type { SupervisionState } from "@/hooks/useSupervisions";
 import { formatClassName, isCourseClass } from "@/lib/entries";
 import {
   formatAge,
@@ -29,7 +31,7 @@ import {
 import type { HolidayBreak } from "@/lib/holidays";
 import { entryKey } from "@/lib/seen";
 import { useNewEntryJump } from "@/hooks/usePlanJump";
-import { buildShareText, classLink } from "@/lib/share";
+import { buildShareText, classLink, teacherLink } from "@/lib/share";
 import { isLessonOver } from "@/lib/time";
 import type { PlanDay, SubstitutionEntry, SubstitutionPayload } from "@/lib/types";
 
@@ -66,7 +68,11 @@ export type DesktopViewProps = {
   showInstallReminder: boolean;
   onRefresh: () => void;
   onOpenSettings: (focus?: SettingsFocus) => void;
+  /** The class on screen; in the teacher version the abbreviation. */
   selectedClass: string | null | undefined;
+  /** Set in the teacher version. */
+  teacher: string | null;
+  supervisions: SupervisionState;
   myClass: string | null | undefined;
   /** Another class than the student's own is only being looked at. */
   viewingOther: boolean;
@@ -183,6 +189,7 @@ export function DesktopView(props: DesktopViewProps) {
             onRetry={props.onRefresh}
           />
         ) : null}
+        {data && props.teacher && !holidayMode ? <TeacherSourceNote sourceUrl={data.sourceUrl} /> : null}
         {props.showInstallReminder ? <InstallReminder /> : null}
         {props.waiting ? (
           <p className="rounded-[1.4rem] border border-line bg-card px-5 py-3 text-sm leading-6 text-muted">
@@ -275,6 +282,14 @@ function TopBar(props: DesktopViewProps) {
             </div>
           </div>
 
+          {props.teacher ? (
+            <div className="flex shrink-0 items-center gap-3 border-l border-line pl-5">
+              <p className="text-xs font-semibold uppercase leading-4 tracking-[0.18em] text-muted">Lehrerversion</p>
+              <button type="button" onClick={() => props.onOpenSettings()} aria-haspopup="dialog" className={smallButtonClass}>
+                Ändern
+              </button>
+            </div>
+          ) : (
           <div className="flex shrink-0 items-center gap-3 border-l border-line pl-5">
             <label
               htmlFor="desktop-class-selector"
@@ -314,6 +329,7 @@ function TopBar(props: DesktopViewProps) {
               </svg>
             </div>
           </div>
+          )}
 
           <div className="ml-auto flex min-w-0 items-center gap-5">
             <div className="min-w-0 text-right">
@@ -491,6 +507,8 @@ function DayColumn({
   data,
   now,
   selectedClass,
+  teacher,
+  supervisions,
   focusDate,
   pendingDate,
   classEntries,
@@ -527,7 +545,7 @@ function DayColumn({
       ownCoursesOnly: Boolean(courseFilter?.active) && !showOtherCourses,
       viewingOther,
       sourceUpdated: data.sourceUpdatedAt ? formatTimestamp(data.sourceUpdatedAt, now) : null,
-      appUrl: classLink(window.location.origin, selectedClass),
+      appUrl: teacher ? teacherLink(window.location.origin) : classLink(window.location.origin, selectedClass),
       notices,
     });
   // Cards keyed by their content (see the phone view).
@@ -587,33 +605,35 @@ function DayColumn({
             showingOtherCourses={showOtherCourses}
             onToggleOtherCourses={onToggleOtherCourses}
             getShareText={getShareText}
-            courses={isCourseClass(selectedClass)}
+            courses={Boolean(teacher) || isCourseClass(selectedClass)}
           />
           {entries.length > 0 ? (
             <div ref={listRef} className={compact ? "space-y-2.5" : "space-y-3"}>
-              {entries.map((entry, index) => (
+              <EntryGroups heading="h3" entries={entries} teacher={teacher} render={(entry, index) => (
                 <SubstitutionCard
                   key={cardKeys[index]}
                   entry={entry}
                   isNew={newKeys.has(entryKey(entry))}
                   onNewSeen={() => onNewSeen(entryKey(entry))}
                   showClassName={formatClassName(entry.className) !== selectedClass}
+                  classLine={Boolean(teacher)}
                   compact={compact}
                   over={now !== null && isLessonOver(entry, now)}
                 />
-              ))}
+              )} />
             </div>
           ) : (
             <div className={cardClassName}>
               <p className="text-base font-semibold text-foreground">Keine Änderungen</p>
               <p className="mt-1 text-sm leading-6 text-muted">
-                {courseFilter?.active && !showOtherCourses ? "Für deine Kurse alles" : "Alles"} nach Stundenplan.
+                {courseFilter?.active && !showOtherCourses ? "Für deine Kurse alles" : "Alles"} nach Stundenplan{teacher ? ` für dich (${teacher})` : ""}.
               </p>
               <div className="mt-4 flex justify-center">
                 <ShareButton getText={getShareText} />
               </div>
             </div>
           )}
+          {teacher ? <SupervisionCard heading="h3" state={supervisions} teacher={teacher} date={date} now={now} /> : null}
         </>
       )}
     </section>

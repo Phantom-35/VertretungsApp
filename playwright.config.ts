@@ -25,7 +25,7 @@ export default defineConfig({
     locale: "de-DE",
     timezoneId: "Europe/Berlin",
     trace: "retain-on-failure",
-    // The introduction and the note about the room plan have been seen;
+    // The introduction and the notes about what is new have been seen;
     // their own tests start without this.
     storageState: {
       cookies: [],
@@ -35,6 +35,7 @@ export default defineConfig({
           localStorage: [
             { name: "kag:onboarded", value: "1" },
             { name: "kag:room-plan-intro", value: "1" },
+            { name: "kag:teacher-intro", value: "1" },
           ],
         },
       ],
@@ -52,6 +53,8 @@ export default defineConfig({
       url: `http://localhost:${APP_PORT}/manifest.webmanifest`,
       env: {
         SUBSTITUTION_BASE_URL: `http://127.0.0.1:${FIXTURE_PORT}/subst_`,
+        // The school's second website, for the break supervisions only.
+        SUBSTITUTION_SUPERVISION_URL: `http://127.0.0.1:${FIXTURE_PORT}/aufsicht/subst_`,
         // Notifications with an in-memory store and a fake push service.
         PUSH_STORE: "memory",
         PUSH_ALLOW_ANY_ENDPOINT: "1",

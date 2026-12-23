@@ -67,6 +67,7 @@ QR-Code zur App, der sich als Aushang drucken lässt.
 | Oberfläche | `app/page.tsx`, `components/`, `hooks/` | Startseite mit Tagesauswahl, Einstellungen (Übersicht mit Unterseiten), Einführung. Die Versionsnummer steht in `package.json` und wird bei jeder Änderung angehoben (siehe `AGENTS.md`). Auf großen Bildschirmen (PC, Mac, iPad quer) eine eigene Ansicht mit allen Tagen nebeneinander (`components/DesktopView.tsx`); die Handy-Ansicht bleibt davon unberührt. |
 | Offline und Updates | `public/sw.js`, `components/PwaRegistrar.tsx` | Der Service Worker öffnet die App sofort aus dem Speicher und lädt im Hintergrund die neue Version. Gibt es ein neues Deployment, lädt die App sich neu, sobald das nicht stört (direkt nach dem Öffnen oder beim Verlassen). |
 | Ferien und Feiertage | `lib/holidays.ts` | NRW-Ferien und Feiertage, siehe [Pflege](#pflege). |
+| Lehrerversion | `lib/teachers.ts`, `components/TeacherView.tsx`, `components/RoleDialog.tsx` | Eigene Ansicht für Lehrkräfte, siehe [Lehrerversion](#lehrerversion). |
 | Benachrichtigungen | `lib/push/`, `app/api/push/` | Vergleicht den Plan mit dem letzten Stand und schickt Mitteilungen, siehe unten. |
 | Überwachung | `app/api/health`, `lib/alert.ts` | Meldet Probleme, siehe [Überwachung](#überwachung). |
 
@@ -106,6 +107,23 @@ vergleicht ihn mit dem letzten Stand und schickt die Mitteilungen.
 - **Überblick für heute:** an jedem Schultag um 6:00, 6:30 (Voreinstellung) oder 7:00 Uhr.
 - Änderungen für den Tag eines Überblicks, die in derselben Prüfung gefunden werden,
   stehen nur im Überblick (keine doppelte Mitteilung).
+
+## Lehrerversion
+
+Dieselbe App, umgeschaltet in den Einstellungen, in der Einführung oder über
+`/lehrer` (fragt immer erst nach). Eine Lehrkraft wählt ihr Kürzel und sieht „Du
+vertrittst“ und „Dein Unterricht ändert sich“. Es gibt keine Anmeldung; gezeigt wird nur,
+was ohnehin öffentlich im Plan steht, und nur Kürzel, nie Namen.
+
+- **Benachrichtigungen:** Ein Gerät hat genau eine Anmeldung, für eine Klasse *oder* ein
+  Kürzel. Beim Wechseln wird sie überschrieben, die andere Seite meldet sich dann nicht mehr.
+- **Kürzel:** Die feste Liste steht in `lib/teachers.ts`. Ein unbekanntes Kürzel, das an zwei
+  verschiedenen Tagen im Plan steht, kommt von selbst dazu (`lib/push/teacher-codes.ts`);
+  der Betreiber bekommt einmal „Neues Kürzel im Plan“ per ntfy. Falsche in
+  `BLOCKED_TEACHERS` sperren. Ähnliche Kürzel (KÖH und KOE) sind verschiedene Personen.
+- **Pausenaufsichten** stehen nur auf der zweiten Seite der Schule. Sie werden getrennt
+  gelesen (`/api/supervision`), nur in der Lehrerversion, ohne Gewähr und ohne
+  Benachrichtigung; fällt die Seite aus, steht dort ein Hinweis, der Plan bleibt unberührt.
 
 ## Betrieb
 

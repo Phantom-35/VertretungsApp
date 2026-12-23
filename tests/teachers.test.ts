@@ -1,0 +1,191 @@
+import { describe, expect, it, vi } from "vitest";
+import { breakLabel } from "@/lib/breaks";
+import { buildNotification, buildSummary, changesFor } from "@/lib/push/message";
+import { runPushCheck } from "@/lib/push/check";
+import { prepareTest, subscribe, type PushService } from "@/lib/push/service";
+import { MemoryStore } from "@/lib/push/store";
+import { collectTeacherCodes, foundTeachers } from "@/lib/push/teacher-codes";
+import { parseSubscribeRequest } from "@/lib/push/validate";
+import type { KeyedEntry } from "@/lib/seen";
+import { entryForTeacher, teacherChoices, teacherCodes, teacherDuty } from "@/lib/teachers";
+import type { SubstitutionEntry, SubstitutionPayload } from "@/lib/types";
+
+const entry = (overrides: Partial<SubstitutionEntry>): SubstitutionEntry => ({
+  id: "x",
+  className: "05A",
+  lesson: "3",
+  type: "Vertretung",
+  substitute: "SMI",
+  teacher: "SVA",
+  room: "004",
+  subject: "",
+  text: "",
+  date: "2026-10-09",
+  page: 1,
+  ...overrides,
+});
+// Thursday 08.10.2026, 10:00 in Germany.
+const NOW = Date.parse("2026-10-08T10:00:00+02:00");
+
+describe("the abbreviations", () => {
+  it("keeps KÖH and KOE apart, sorted, without duplicates or blocked ones", () => {
+    const choices = teacherChoices(["EBT", "EVA", "KRM", "x1"]);
+    expect(choices).toEqual(expect.arrayContaining(["KÖH", "KOE", "EBT", "WIS"]));
+    expect(choices).toHaveLength(teacherChoices().length + 1);
+    expect(new Set(choices).size).toBe(choices.length);
+    expect(entryForTeacher(entry({ substitute: "KÖH" }), "KOE")).toBe(false);
+    expect(entryForTeacher(entry({ substitute: "KOE" }), "KÖH")).toBe(false);
+  });
+
+  it("reads several from one cell, but no words", () => {
+    expect(teacherCodes("SMI, SUW")).toEqual(["SMI", "SUW"]);
+    expect(teacherCodes("???")).toEqual([]);
+    expect(teacherCodes("noch offen")).toEqual([]);
+  });
+
+  it("knows whom an entry concerns, and how", () => {
+    expect(teacherDuty(entry({}), "SMI")).toBe("covers");
+    expect(teacherDuty(entry({}), "SVA")).toBe("own");
+    expect(teacherDuty(entry({}), "KRM")).toBeNull();
+    // A part of another abbreviation is nobody.
+    expect(teacherDuty(entry({}), "SM")).toBeNull();
+    // An event with several people is their own, for each of them.
+    const event = entry({ type: "Veranst.", substitute: "SMI, SUW", teacher: "SMI, SUW" });
+    expect([teacherDuty(event, "SMI"), teacherDuty(event, "SUW")]).toEqual(["own", "own"]);
+    // Exams: the course's teacher, and who is on duty there.
+    const exam = entry({ type: "Klausur", teacher: "", substitute: "LIT", text: "Q1 S GK RUK" });
+    expect([teacherDuty(exam, "RUK"), teacherDuty(exam, "LIT")]).toEqual(["own", "covers"]);
+    // The second website names no absent teacher.
+    expect(teacherDuty(entry({ type: "Raum-Vtr.", teacher: "", substitute: "MOC" }), "MOC")).toBe("own");
+  });
+
+  it("names the breaks", () => {
+    expect(breakLabel("2/3")).toBe("Pause nach der 2. Std.");
+    expect(breakLabel("0/1")).toBe("Vor der 1. Std.");
+  });
+});
+
+describe("new abbreviations in the plan", () => {
+  const collect = (store: MemoryStore, entries: SubstitutionEntry[], tell = vi.fn(async () => true)) =>
+    collectTeacherCodes(store, entries, "2026-10-08", tell).then(() => tell);
+
+  it("join on the second day, are reported once, and one day alone is not enough", async () => {
+    const store = new MemoryStore();
+    const first = await collect(store, [entry({ teacher: "EBT" }), entry({ teacher: "EBT", lesson: "4" })]);
+    expect(await foundTeachers(store)).toEqual([]);
+    expect(first).not.toHaveBeenCalled();
+    const second = await collect(store, [entry({ teacher: "EBT", date: "2026-10-12" })]);
+    expect(await foundTeachers(store)).toEqual(["EBT"]);
+    expect(second).toHaveBeenCalledWith(expect.stringContaining("Neues Kürzel im Plan: EBT"), "reminder");
+    expect(await collect(store, [entry({ teacher: "EBT", date: "2026-10-13" })])).not.toHaveBeenCalled();
+  });
+
+  it("ignore blocked ones, words and open substitutes", async () => {
+    const store = new MemoryStore();
+    for (const date of ["2026-10-08", "2026-10-09"]) {
+      await collect(store, [entry({ teacher: "EVA", substitute: "???", date }), entry({ teacher: "Aula", date })]);
+    }
+    expect(await foundTeachers(store)).toEqual([]);
+  });
+
+  it("are offered even if the message fails, which is tried again", async () => {
+    const store = new MemoryStore();
+    const failing = vi.fn(async () => false);
+    await collect(store, [entry({ teacher: "EBT" }), entry({ teacher: "EBT", date: "2026-10-12" })], failing);
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(await foundTeachers(store)).toEqual(["EBT"]);
+    expect(await collect(store, [])).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("notifications of a teacher", () => {
+  const audience = (teacher: string) => ({ schoolClass: "", teachers: [], teacher });
+  const text = (teacher: string, added: KeyedEntry[], removed: KeyedEntry[] = []) => {
+    const changes = changesFor({ added, removed }, audience(teacher), NOW);
+    return changes.length === 0 ? null : buildNotification(audience(teacher), changes, NOW);
+  };
+
+  it("say whom they stand in for, or what happens to their lesson", () => {
+    expect(text("SMI", [entry({})])).toMatchObject({
+      title: "SMI · Morgen 3. Std.",
+      body: "🔄 Du vertrittst SVA · 5A · Raum 004",
+    });
+    expect(text("SVA", [entry({})])?.body).toBe("🔄 Vertretung · 5A · durch SMI");
+    expect(text("SVA", [entry({ type: "Entfall", substitute: "", room: "" })])?.body).toBe("❌ Entfall · 5A");
+    expect(text("SVA", [entry({ substitute: "???" })])?.body).toBe("❓ Vertretung · 5A · Vertretung noch offen");
+    expect(text("SMI", [entry({ type: "Betreuung" })])?.body).toBe("🧑‍🏫 Du vertrittst SVA · Betreuung · 5A · Raum 004");
+    expect(text("KRM", [entry({})])).toBeNull();
+  });
+
+  it("tell the one who is free again, and the one who takes over", () => {
+    const [before, after] = [entry({}), entry({ substitute: "JUP" })];
+    expect(text("SMI", [after], [before])?.body).toBe("✅ Du bist nicht mehr eingeteilt · 5A");
+    expect(text("JUP", [after], [before])?.body).toBe("🔄 Du vertrittst SVA · 5A · Raum 004");
+    expect(text("SVA", [after], [before])?.body).toBe("🔄 Vertretung geändert · 5A · durch JUP");
+  });
+
+  it("also in the summary", () => {
+    expect(buildSummary(audience("SMI"), [entry({}), entry({ substitute: "KRM" })], "2026-10-09", NOW)).toMatchObject({
+      title: "SMI · Morgen: 1 Änderung",
+      body: "🔄 3. Std.: Du vertrittst SVA · 5A · Raum 004",
+    });
+    expect(buildSummary(audience("WIS"), [entry({})], "2026-10-09", NOW).body).toBe("Keine Änderungen eingetragen.");
+  });
+});
+
+describe("switching the version of a device", () => {
+  const subscription = {
+    endpoint: "https://web.push.apple.com/phone",
+    keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
+  };
+  const request = (audience: object) => {
+    const parsed = parseSubscribeRequest({ subscription, ...audience });
+    if (typeof parsed === "string") throw new Error(parsed);
+    return parsed;
+  };
+
+  it("keeps nothing about a class with an abbreviation, and refuses a wrong one", () => {
+    expect(request({ teacher: " krm ", schoolClass: "5A", teachers: ["RUK"] })).toMatchObject({
+      teacher: "KRM",
+      schoolClass: "",
+      teachers: [],
+    });
+    // Never silently a student's subscription.
+    expect(parseSubscribeRequest({ subscription, teacher: "K1", schoolClass: "5A" })).toBe("Ungültiges Kürzel.");
+    expect(request({ schoolClass: "5A" })).not.toHaveProperty("teacher");
+  });
+
+  it("ends the notifications of the other version, in both directions", async () => {
+    const store = new MemoryStore();
+    const sent: string[] = [];
+    const send = vi.fn(async (_: unknown, payload: { title: string; body: string }) => {
+      sent.push(`${payload.title}: ${payload.body}`);
+      return "sent" as const;
+    });
+    const service = { store, send, publicKey: "" } as unknown as PushService;
+    const plan = (...entries: SubstitutionEntry[]) =>
+      ({ success: true, stale: false, error: null, entries, days: [{ date: "2026-10-09" }] }) as unknown as SubstitutionPayload;
+    const check = async (...entries: SubstitutionEntry[]) => {
+      sent.length = 0;
+      await runPushCheck({ store, send, now: NOW, loadPlan: async () => plan(...entries), tell: async () => true });
+      return sent.map((line) => line.split(" · ")[0]);
+    };
+    const mine = entry({ className: "05A", substitute: "HAN", teacher: "ROU" });
+    const duty = entry({ className: "09C", substitute: "KRM", teacher: "BRA" });
+
+    await subscribe(service, request({ schoolClass: "5A" }), NOW);
+    await check();
+    expect(await check(mine, duty)).toEqual(["5A"]);
+
+    await subscribe(service, request({ teacher: "KRM" }), NOW);
+    expect(await store.listSubscribers()).toHaveLength(1);
+    expect(await check({ ...mine, room: "1" }, { ...duty, room: "2" })).toEqual(["KRM"]);
+    const test = await prepareTest(service, subscription.endpoint, NOW);
+    if (test.result === "scheduled") await test.deliver();
+    expect(sent.at(-1)).toContain("für dein Kürzel KRM");
+
+    await subscribe(service, request({ schoolClass: "5A" }), NOW);
+    expect((await store.listSubscribers())[0].teacher).toBeUndefined();
+    expect(await check({ ...mine, room: "3" }, { ...duty, room: "4" })).toEqual(["5A"]);
+  });
+});

@@ -9,6 +9,10 @@ import { SCHOOL_CLASSES, isCourseClass } from "@/lib/entries";
 
 type OnboardingProps = {
   myClass: string | null;
+  /** Teacher version: the abbreviation takes the place of the class. */
+  teacher: string | null;
+  /** Asks whether to switch between the student and the teacher version. */
+  onSwitchRole: () => void;
   onChooseClass: (value: string) => void;
   /** Upper school: the teachers of the student's courses. */
   courseTeachers: readonly string[];
@@ -133,7 +137,9 @@ function NotificationStep({ push, myClass }: { push: PushControls; myClass: stri
  * class and notifications. Shown once per device.
  */
 export function Onboarding({
-  myClass,
+  myClass: ownClass,
+  teacher,
+  onSwitchRole,
   onChooseClass,
   courseTeachers,
   courseSuggestions,
@@ -142,12 +148,14 @@ export function Onboarding({
   onFinish,
 }: OnboardingProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  /** Whom it is about: the class, or the teacher's abbreviation. */
+  const myClass = teacher ?? ownClass;
   const installed = useSyncExternalStore(noSubscribe, isStandalone, () => false);
   const browser = useSyncExternalStore(noSubscribe, cachedBrowser, () => null);
   // Where installing leads to a fresh start (own storage), it comes before the
   // class: whoever installs right away chooses the class only once.
   const freshStart = browser ? freshStartAfterInstall(browser) : null;
-  const upperSchool = Boolean(myClass && isCourseClass(myClass));
+  const upperSchool = Boolean(!teacher && myClass && isCourseClass(myClass));
   // Only the steps that apply: installing in the browser, courses in the
   // upper school, notifications where they can be switched on right here (on
   // an iPhone only in the installed app, which starts with this introduction).
@@ -288,7 +296,29 @@ export function Onboarding({
           </>
         ) : null}
 
-        {step === "class" ? (
+        {step === "class" && teacher ? (
+          <>
+            <div className="mt-10 flex-1">
+              <h2 id="onboarding-title" className="text-3xl font-semibold tracking-[-0.04em]">
+                Lehrerversion für {teacher}
+              </h2>
+              <p className="mt-2 text-base leading-7 text-muted">
+                Die App zeigt dir, wen du vertrittst und welche deiner Stunden sich ändern. Benachrichtigungen kommen nur für
+                dein Kürzel. Ändern kannst du es in den Einstellungen.
+              </p>
+            </div>
+            <div className="mt-8 space-y-1">
+              <button type="button" onClick={next} className={primaryButton}>
+                Weiter
+              </button>
+              <button type="button" onClick={onSwitchRole} className={secondaryButton}>
+                Doch zur Schülerversion …
+              </button>
+            </div>
+          </>
+        ) : null}
+
+        {step === "class" && !teacher ? (
           <>
             <div className="mt-10 flex-1">
               <h2 id="onboarding-title" className="text-3xl font-semibold tracking-[-0.04em]">
@@ -333,6 +363,9 @@ export function Onboarding({
                   Später festlegen
                 </button>
               ) : null}
+              <button type="button" onClick={onSwitchRole} aria-haspopup="dialog" className={secondaryButton}>
+                Ich bin Lehrkraft …
+              </button>
             </div>
           </>
         ) : null}
@@ -430,7 +463,7 @@ export function Onboarding({
               </h2>
               <p className="mt-2 text-base leading-7 text-muted">
                 {myClass
-                  ? `Eine Nachricht aufs Handy, sobald sich der Plan für die ${myClass} ändert – auch wenn die App geschlossen ist. Nachts bleibt es ruhig.`
+                  ? `Eine Nachricht aufs Handy, sobald sich der Plan für ${teacher ? "dein Kürzel" : "die"} ${myClass} ändert – auch wenn die App geschlossen ist. Nachts bleibt es ruhig.`
                   : "Lege zuerst deine Klasse fest, dann kannst du Benachrichtigungen einschalten."}
               </p>
               <div className="mt-8">
@@ -478,9 +511,10 @@ export function Onboarding({
                     </svg>
                   }
                 >
-                  Über das Zahnrad oben änderst du deine Klasse, Benachrichtigungen, Darstellung und
+                  Über das Zahnrad oben änderst du {teacher ? "dein Kürzel" : "deine Klasse"}, Benachrichtigungen, Darstellung und
                   mehr.
                 </Feature>
+                {!teacher ? (
                 <Feature
                   title="Andere Klasse ansehen"
                   icon={
@@ -493,6 +527,7 @@ export function Onboarding({
                   Über die Klassenauswahl, z. B. für Geschwister. Beim nächsten Öffnen ist wieder
                   deine Klasse da.
                 </Feature>
+                ) : null}
                 <Feature
                   title="Noch offene Vertretungen"
                   icon={

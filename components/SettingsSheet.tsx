@@ -8,6 +8,7 @@ import { Segmented } from "@/components/Segmented";
 import { SummarySwitches } from "@/components/SummarySwitches";
 import { Switch } from "@/components/Switch";
 import { TeacherChooser } from "@/components/TeacherFilter";
+import { TeacherPicker } from "@/components/TeacherPicker";
 import { ThemeChoice } from "@/components/ThemeSettings";
 import { openRoomPlan } from "@/hooks/useRoomPlan";
 import { NEXT_DAY_HOURS, useSettings, type TextSize } from "@/hooks/useSettings";
@@ -42,6 +43,11 @@ type SettingsSheetProps = {
   /** The student's own class: the app opens with it, notifications are about it. */
   myClass: string | null;
   onChooseMyClass: (value: string) => void;
+  /** Teacher version: the own abbreviation (null in the student version). */
+  teacher: string | null;
+  onChooseTeacher: (value: string) => void;
+  /** Asks whether to switch between the student and the teacher version. */
+  onSwitchRole: () => void;
   onShowIntroduction: () => void;
   /** State of the plan for messages from "Hilfe & Kontakt". */
   planInfo: string;
@@ -256,6 +262,9 @@ export function SettingsSheet({
   sourceUrl,
   myClass,
   onChooseMyClass,
+  teacher,
+  onChooseTeacher,
+  onSwitchRole,
   onShowIntroduction,
   planInfo,
 }: SettingsSheetProps) {
@@ -545,6 +554,14 @@ export function SettingsSheet({
         <div key={page} className={direction ? `settings-page-${direction}` : undefined}>
         {page === "main" ? (
           <>
+            {teacher ? (
+              <Setting
+                title="Mein Kürzel"
+                description="Lehrerversion: Die App zeigt, was dieses Kürzel betrifft, und nur dafür kommen Benachrichtigungen."
+              >
+                <TeacherPicker id="my-teacher" value={teacher} onChange={onChooseTeacher} />
+              </Setting>
+            ) : (
             <Setting
               title="Meine Klasse"
             description="Mit ihr öffnet die App, und für sie kommen Benachrichtigungen. Andere Klassen kannst du auf der Startseite nur ansehen."
@@ -584,6 +601,7 @@ export function SettingsSheet({
               </svg>
             </div>
           </Setting>
+            )}
             {courseFilter ? (
               <div className="-mt-1 mb-4 overflow-hidden rounded-2xl border border-line bg-card">
                 <NavRow
@@ -611,6 +629,15 @@ export function SettingsSheet({
               <NavRow icon={ICONS.help} title="Hilfe & Kontakt" page="help" onClick={() => goTo("help")} />
               <NavRow icon={ICONS.about} title="Über die App" page="about" onClick={() => goTo("about")} />
             </nav>
+            {/* Apart from the rest: not a setting, another version of the app. */}
+            <button
+              type="button"
+              onClick={onSwitchRole}
+              aria-haspopup="dialog"
+              className="mt-4 w-full rounded-full border border-line bg-card px-5 py-3 text-sm font-semibold text-accent-strong transition active:scale-[0.98]"
+            >
+              {teacher ? "Zur Schülerversion wechseln …" : "Ich bin Lehrkraft: zur Lehrerversion …"}
+            </button>
             {APP_VERSION ? (
               <p className="pt-4 text-center text-xs text-muted">
                 Version {APP_VERSION}
@@ -627,7 +654,7 @@ export function SettingsSheet({
               <Setting
                 id="settings-notifications"
                 title="Ein und aus"
-                description="Eine Nachricht aufs Handy, sobald sich der Plan für deine Klasse ändert, auch wenn die App geschlossen ist."
+                description={"Eine Nachricht aufs Handy, sobald sich der Plan für " + (teacher ? "dein Kürzel" : "deine Klasse") + " ändert, auch wenn die App geschlossen ist."}
               >
                 <NotificationControls {...notifications} />
               </Setting>
@@ -831,7 +858,7 @@ export function SettingsSheet({
             <Card
               title="Zurücksetzen"
               tone="warn"
-              description="Löscht auf diesem Gerät Klasse, Lehrkräfte und Einstellungen und schaltet Benachrichtigungen aus."
+              description="Löscht auf diesem Gerät Klasse, Kürzel, Lehrkräfte und Einstellungen und schaltet Benachrichtigungen aus."
             >
               {confirmReset ? (
                 <div className="flex flex-wrap items-center gap-2">

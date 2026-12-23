@@ -18,6 +18,8 @@ type SubstitutionCardProps = {
   entry: SubstitutionEntry;
   /** Shown when the entry targets a group like "6ABCD" instead of just the class. */
   showClassName: boolean;
+  /** Teacher version: the class matters most, on a line of its own. */
+  classLine?: boolean;
   /** Added or changed since the user last opened the app. */
   isNew?: boolean;
   /** Smaller, for days with many changes. */
@@ -180,6 +182,7 @@ function TeacherLine({ teacher, substitute }: { teacher: string; substitute: str
 export function SubstitutionCard({
   entry,
   showClassName,
+  classLine = false,
   isNew = false,
   compact = false,
   onNewSeen,
@@ -237,7 +240,7 @@ export function SubstitutionCard({
           </span>
           {isNew ? <NewBadge onSeen={onNewSeen} /> : null}
           {over ? <span className="text-xs font-medium text-muted">vorbei</span> : null}
-          {showClassName ? (
+          {showClassName && !classLine ? (
             <span className="text-xs font-medium text-muted">
               {entry.className ? formatClassName(entry.className) : "ohne Klasse im Plan"}
             </span>
@@ -249,6 +252,13 @@ export function SubstitutionCard({
             className={`text-sm ${cancelled ? "font-semibold text-warn" : "font-medium text-foreground"}`}
           >
             {hint}
+          </p>
+        ) : null}
+
+        {classLine && entry.className ? (
+          <p className="text-sm text-foreground">
+            <span className="text-muted">Klasse </span>
+            <span className="font-semibold">{formatClassName(entry.className)}</span>
           </p>
         ) : null}
 

@@ -10,7 +10,7 @@ import {
   type HtmlNode,
 } from "@/lib/html";
 import { schoolLocalToIso } from "@/lib/time";
-import type { PageMetadata, ParsedPage, SubstitutionEntry } from "@/lib/types";
+import type { PageMetadata, ParsedPage, SubstitutionEntry, Supervision } from "@/lib/types";
 
 const tableHeaderAliases: Record<string, keyof ParsedRow> = {
   "klasse(n)": "className",
@@ -261,6 +261,7 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
   const page = parseHtml(html);
   const meta = extractMetadata(page, pageNumber);
   const parsedEntries: SubstitutionEntry[] = [];
+  const supervisions = new Map<string, Supervision>();
   let headerFound = false;
   const unknownColumns = new Set<string>();
   const readRows = new Set<string>();
@@ -323,8 +324,15 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
       }
 
       // Break supervision (only on the school's second website) is for
-      // teachers, has no class and is no change for students.
+      // teachers, has no class and is no change for students: kept apart.
       if (!row.className && normalizeHeader(row.type) === "pausenaufsicht") {
+        const supervision = {
+          date: meta.date ?? "",
+          lesson: row.lesson,
+          teacher: row.substitute,
+          place: row.room === OPEN_ROOM ? "" : row.room,
+        };
+        supervisions.set(Object.values(supervision).join("|"), supervision);
         return;
       }
 
@@ -374,6 +382,7 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
   return {
     meta,
     entries: uniqueEntries,
+    supervisions: [...supervisions.values()],
     stats: {
       headerFound,
       tableRows: countDataRows(page),

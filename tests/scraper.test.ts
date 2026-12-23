@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchSubstitutionData } from "@/lib/scraper";
+import { fetchSubstitutionData, fetchSupervisions } from "@/lib/scraper";
 import {
   allFixturePages,
   buildPlan,
@@ -238,5 +240,42 @@ describe("the message about the source", () => {
       vi.doUnmock("@/lib/source-switch");
       vi.resetModules();
     }
+  });
+});
+
+describe("break supervisions from the second website", () => {
+  const page = readFileSync(join(__dirname, "fixtures", "vertretung-2026-10-16", "subst_003.htm"), "latin1");
+  const serve = (html: string | null) => {
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      requested.push(String(url));
+      return html === null || !String(url).endsWith("subst_001.htm")
+        ? new Response("Not Found", { status: 404 })
+        : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    });
+    return requested;
+  };
+
+  it("are read with day, break, teacher and place", async () => {
+    const requested = serve(page.replace("???", "KÖH"));
+    expect(await fetchSupervisions()).toEqual({
+      success: true,
+      days: ["2026-11-02"],
+      sourceUpdatedAt: "2026-10-16T09:29:00.000Z",
+      entries: [
+        { date: "2026-11-02", lesson: "0/1", teacher: "KÖH", place: "04 F-EG" },
+        { date: "2026-11-02", lesson: "2/3", teacher: "???", place: "03 C-1OG" },
+        { date: "2026-11-02", lesson: "2/3", teacher: "???", place: "04 F-EG" },
+      ],
+    });
+    expect(requested).toEqual(["https://vertretung.meckenheim-kag.com/subst_001.htm"]);
+  });
+
+  it("are not available rather than empty when the page fails or is incomplete", async () => {
+    serve(null);
+    expect((await fetchSupervisions()).success).toBe(false);
+    // The rest of the day is announced, but does not come.
+    serve(page.replace("Woche A<", "Woche A (Seite 1 / 2)<"));
+    expect((await fetchSupervisions()).success).toBe(false);
   });
 });
