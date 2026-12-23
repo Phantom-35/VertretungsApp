@@ -203,8 +203,13 @@ function isLeftoverPage(page: ParsedPage, referenceStand: string | null) {
   );
 }
 
-/** Pages without a readable date belong to the day of the page before. */
-function withInheritedDate(page: ParsedPage, previous: ParsedPage): ParsedPage {
+/**
+ * Pages without a readable date belong to the day of the page before. Break
+ * supervisions only when the page was announced as part of that day
+ * (`sameDay`): nobody checks their date otherwise, and on the wrong day they
+ * would be worse than missing.
+ */
+function withInheritedDate(page: ParsedPage, previous: ParsedPage, sameDay: boolean): ParsedPage {
   if (page.meta.date || !previous.meta.date) {
     return page;
   }
@@ -214,7 +219,7 @@ function withInheritedDate(page: ParsedPage, previous: ParsedPage): ParsedPage {
     ...page,
     meta: { ...page.meta, date, dayLabel: previous.meta.dayLabel, weekLabel: previous.meta.weekLabel },
     entries: page.entries.map((entry) => ({ ...entry, date })),
-    supervisions: page.supervisions.map((entry) => ({ ...entry, date })),
+    supervisions: sameDay ? page.supervisions.map((entry) => ({ ...entry, date })) : page.supervisions,
   };
 }
 
@@ -278,6 +283,7 @@ async function collectPages(base: string, firstPage: ParsedPage, warnings: strin
         const parsed = withInheritedDate(
           parseSubstitutionPage(result.html, result.pageNumber),
           pages[pages.length - 1],
+          remainingOfDay > 0,
         );
 
         if (expectedDate && parsed.meta.date && parsed.meta.date !== expectedDate) {
@@ -539,11 +545,15 @@ export async function fetchSupervisions(): Promise<SupervisionPayload> {
   if (failedPages > 0 || pages.some((page) => !page.stats.headerFound && page.stats.tableRows > 0)) {
     return failure;
   }
+  const entries = pages.flatMap((page) => page.supervisions);
+  if (entries.some((entry) => entry.date === "")) {
+    return failure;
+  }
   return {
     success: true,
     days: [...new Set(pages.map((page) => page.meta.date).filter((date): date is string => date !== null))].sort(),
     sourceUpdatedAt:
       pages.map((page) => page.meta.sourceUpdatedAt).filter((value) => value !== null).sort().at(-1) ?? null,
-    entries: pages.flatMap((page) => page.supervisions).filter((entry) => entry.date !== ""),
+    entries,
   };
 }

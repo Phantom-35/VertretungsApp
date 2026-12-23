@@ -167,17 +167,40 @@ describe("a stand-in replaced in two steps", () => {
 
   it("tells the one who is free again when the old row goes later", async () => {
     // The school adds the new row first and takes the old one out later.
-    expect(await run("SMI", [before], [before, after], [after])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
+    expect(await run("SMI", [before], [before, after], [after], [after], [after])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
     // The class and the absent teacher heard about it with the new row.
-    expect(await run("5A", [before], [before, after], [after])).toHaveLength(1);
-    expect(await run("SVA", [before], [before, after], [after])).toHaveLength(1);
+    expect(await run("5A", [before], [before, after], [after], [after])).toHaveLength(1);
+    expect(await run("SVA", [before], [before, after], [after], [after])).toHaveLength(1);
   });
 
   it("says nothing to someone who still stands in", async () => {
     const both = entry({ substitute: "SMI, JUP" });
-    expect(await run("SMI", [before, both], [both])).toEqual([]);
-    expect(await run("JUP", [before, both], [before])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
-    expect(await run("SMI", [before, both], [before])).toEqual([]);
+    expect(await run("SMI", [before, both], [both], [both])).toEqual([]);
+    expect(await run("JUP", [before, both], [before], [before])).toEqual(["✅ Du bist nicht mehr eingeteilt · 5A"]);
+    expect(await run("SMI", [before, both], [before], [before])).toEqual([]);
+  });
+
+  it("waits for a second check, as a row can be missing during an upload", async () => {
+    expect(await run("SMI", [before, after], [after])).toEqual([]);
+    // Back again: neither free nor something new, for nobody.
+    for (const who of ["SMI", "JUP", "SVA", "5A"]) {
+      expect(await run(who, [before, after], [after], [before, after], [before, after])).toEqual([]);
+    }
+  });
+
+  it("knows a combined class for the same lesson", async () => {
+    const combined = entry({ className: "05A, 05B" });
+    // The combined row itself is new; "no longer needed" would be wrong.
+    const told = await run("SMI", [before, after], [before, after, combined], [after, combined], [after, combined]);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("Du vertrittst SVA");
+  });
+
+  it("still tells them when they stand in for somebody else in that lesson", async () => {
+    const elsewhere = entry({ className: "06B", teacher: "BEC" });
+    expect(await run("SMI", [before, after, elsewhere], [after, elsewhere], [after, elsewhere])).toEqual([
+      "✅ Du bist nicht mehr eingeteilt · 5A",
+    ]);
   });
 });
 

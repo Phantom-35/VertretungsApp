@@ -665,7 +665,11 @@ test("a blocked abbreviation ends the notifications of the device", async ({ pag
     await expect(group).toContainText("Benachrichtigungen an für 5A");
 
     await page.evaluate(() => localStorage.setItem("kag:teacher", "ZZZ"));
-    const answer = page.waitForResponse((response) => response.url().endsWith("/api/push/subscribe"));
+    // Not the answer for the class, which can still be on its way.
+    const answer = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/push/subscribe") && Boolean(response.request().postData()?.includes('"teacher":"ZZZ"')),
+    );
     await page.reload();
     expect((await answer).status()).toBe(410);
     await expect(group).toHaveCount(0);
