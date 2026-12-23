@@ -23,7 +23,7 @@ import { NotificationPlanNotice } from "@/components/NotificationPlanNotice";
 import { Onboarding } from "@/components/Onboarding";
 import { TeacherHint } from "@/components/TeacherFilter";
 import { TeacherIntro, markTeacherIntroSeen } from "@/components/TeacherIntro";
-import { EntryGroups, SupervisionCard, TeacherCard, TeacherSourceNote } from "@/components/TeacherView";
+import { BlockedTeacherCard, EntryGroups, SupervisionCard, TeacherCard, TeacherSourceNote } from "@/components/TeacherView";
 import { SettingsSheet, type SettingsFocus } from "@/components/SettingsSheet";
 import { acknowledgeNewEntry, useAcknowledgedEntries, useSeenBaseline } from "@/hooks/useNewEntries";
 import { useNow, useOpened } from "@/hooks/useNow";
@@ -36,6 +36,7 @@ import { useStoredList } from "@/hooks/useStoredList";
 import { useSubstitutionData } from "@/hooks/useSubstitutionData";
 import { useSupervisions } from "@/hooks/useSupervisions";
 import { useTeacher } from "@/hooks/useTeacher";
+import { useTeacherCodes } from "@/hooks/useTeacherCodes";
 import { useWideScreen } from "@/hooks/useWideScreen";
 import {
   SCHOOL_CLASSES,
@@ -123,8 +124,10 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   // stays stored for switching back.
   const [teacher, setTeacher] = useTeacher();
   const selectedClass = teacher ? null : (viewedClass ?? myClass);
+  const { blocked: blockedTeachers } = useTeacherCodes(Boolean(teacher), data?.lastUpdated ?? null);
+  const teacherBlocked = Boolean(teacher && blockedTeachers.includes(teacher));
   /** Whose plan is on screen: the class or the teacher (undefined: not known yet). */
-  const planFor = teacher === undefined ? undefined : (teacher ?? selectedClass);
+  const planFor = teacher === undefined ? undefined : teacherBlocked ? null : (teacher ?? selectedClass);
   const courseFilterKey = `kag:teachers:${selectedClass ?? ""}`;
   const [storedTeachers, setTeachers] = useStoredList(courseFilterKey);
   const [myStoredTeachers, setMyTeachers] = useStoredList(`kag:teachers:${myClass ?? ""}`);
@@ -156,7 +159,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
   if (!roomPlanIntroSeen && !roomPlanIntroNow) {
     setRoomPlanIntroNow(true);
   }
-  const supervisions = useSupervisions(Boolean(teacher), data?.lastUpdated ?? null);
+  const supervisions = useSupervisions(Boolean(teacher) && !teacherBlocked, data?.lastUpdated ?? null);
   // Computer or tablet in landscape: a view of its own (phones never get it).
   const wide = useWideScreen();
   // The sections glide in when the app opens, not when one appears later.
@@ -413,7 +416,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
 
   const classEntries =
     data && teacher
-      ? data.entries.filter((entry) => entryForTeacher(entry, teacher)).sort(compareEntries)
+      ? data.entries.filter((entry) => !teacherBlocked && entryForTeacher(entry, teacher)).sort(compareEntries)
       : data && selectedClass
       ? data.entries
           // A classless row only if it is one of the chosen courses (see classlessEntryFor).
@@ -569,6 +572,8 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           onOpenSettings={openSettings}
           selectedClass={planFor}
           teacher={teacher ?? null}
+          teacherBlocked={teacherBlocked}
+          onSwitchRole={() => setAskRole(true)}
           supervisions={supervisions}
           myClass={teacher ? null : myClass}
           viewingOther={!teacher && Boolean(viewedClass && myClass && viewedClass !== myClass)}
@@ -608,7 +613,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             className={`${opening ? "app-enter " : ""}mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-5 wide:invisible`}
           >
             <Header
-              selectedClass={planFor}
+              selectedClass={teacherBlocked ? "Kürzel wählen" : planFor}
               dateLabel={dateLabel}
               weekLabel={holidayMode ? null : (selectedDay?.weekLabel ?? null)}
               dateIsPast={!holidayMode && selectedDate !== null && isPastDate(selectedDate, now)}
@@ -624,7 +629,9 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
             {/* Not during the introduction, which has its own install step. */}
             {onboarding.done ? <InstallReminder /> : null}
 
-            {teacher ? (
+            {teacherBlocked ? (
+              <BlockedTeacherCard onChange={() => openSettings()} onSwitchRole={() => setAskRole(true)} />
+            ) : teacher ? (
               <TeacherCard teacher={teacher} onChange={() => openSettings()}>
                 <NotificationSettings push={push} schoolClass={teacher} teachers={[]} onOpenSettings={openSettings} />
               </TeacherCard>
@@ -680,7 +687,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
               </p>
             ) : null}
 
-            {!holidayMode && tabDays.length > 1 && selectedDate ? (
+            {!holidayMode && !teacherBlocked && tabDays.length > 1 && selectedDate ? (
               <DaySelector
                 days={tabDays}
                 selectedDate={selectedDate}
@@ -712,7 +719,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
 
             <section
               className="space-y-4"
-              {...(tabDays.length > 1 && selectedDate
+              {...(tabDays.length > 1 && selectedDate && !teacherBlocked
                 ? { id: DAY_PANEL_ID, role: "tabpanel", "aria-labelledby": dayTabId(selectedDate) }
                 : {})}
             >
@@ -747,7 +754,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 </div>
               ) : null}
 
-              {data && planFor === null ? (
+              {data && planFor === null && !teacherBlocked ? (
                 <div className={cardClassName}>
                   <p className="text-lg font-semibold tracking-[-0.03em] text-foreground">
                     Wähle deine Klasse
@@ -820,7 +827,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
                 )
               ) : null}
 
-              {teacher && data && !holidayMode && !showsPendingDay && selectedDate ? (
+              {teacher && !teacherBlocked && data && !holidayMode && !showsPendingDay && selectedDate ? (
                 <SupervisionCard heading="h2" state={supervisions} teacher={teacher} date={selectedDate} now={now} />
               ) : null}
             </section>
@@ -836,7 +843,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
           setSettingsOpen(false);
         }}
         focus={opensFromAddress ? "share" : settingsFocus}
-        notifications={{ push, schoolClass: teacher ?? myClass ?? null, teachers: myTeachers }}
+        notifications={{ push, schoolClass: teacherBlocked ? null : (teacher ?? myClass ?? null), teachers: myTeachers }}
         teacher={teacher ?? null}
         onChooseTeacher={setTeacher}
         onSwitchRole={() => setAskRole(true)}

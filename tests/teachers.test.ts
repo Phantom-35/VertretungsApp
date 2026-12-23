@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as getTeachers } from "@/app/api/teachers/route";
+import { blockedTeachers, blockedTeachersNote } from "@/lib/blocked-teachers";
 import { breakLabel } from "@/lib/breaks";
 import { buildNotification, buildSummary, changesFor } from "@/lib/push/message";
 import { runPushCheck } from "@/lib/push/check";
@@ -187,5 +189,92 @@ describe("switching the version of a device", () => {
     await subscribe(service, request({ schoolClass: "5A" }), NOW);
     expect((await store.listSubscribers())[0].teacher).toBeUndefined();
     expect(await check({ ...mine, room: "3" }, { ...duty, room: "4" })).toEqual(["5A"]);
+  });
+});
+
+describe("abbreviations blocked by the operator", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  const [known, other] = teacherChoices();
+  const subscription = {
+    endpoint: "https://web.push.apple.com/blocked",
+    keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
+  };
+  const request = (teacher: string) => {
+    const parsed = parseSubscribeRequest({ subscription, teacher });
+    if (typeof parsed === "string") throw new Error(parsed);
+    return parsed;
+  };
+
+  it("are read however they are typed, and mistakes are reported", () => {
+    expect(blockedTeachers()).toEqual([]);
+    expect(blockedTeachersNote()).toBeNull();
+    // "o" with a separate accent, as some keyboards and copies have it.
+    vi.stubEnv("BLOCKED_TEACHERS", " abc,Xo\u0308Z ;ABC\nX1");
+    expect(blockedTeachers()).toEqual(["ABC", "XÖZ"]);
+    expect(blockedTeachersNote()).toBe(
+      "Gesperrte Kürzel: 2. Nicht lesbare Angaben in BLOCKED_TEACHERS: 1 (Beispiel: ABC, XYZ).",
+    );
+  });
+
+  it("are not offered, also not from the fixed list", async () => {
+    vi.stubEnv("PUSH_STORE", "memory");
+    vi.stubEnv("BLOCKED_TEACHERS", known);
+    const data = (await (await getTeachers()).json()) as { teachers: string[]; blocked: string[] };
+    expect(data.blocked).toEqual([known]);
+    expect(data.teachers).not.toContain(known);
+    expect(data.teachers).toContain(other);
+  });
+
+  it("are not picked up from the plan again", async () => {
+    const store = new MemoryStore();
+    const tell = vi.fn(async () => true);
+    const collect = () =>
+      collectTeacherCodes(store, [entry({ teacher: "EBT" }), entry({ teacher: "EBT", date: "2026-10-12" })], "2026-10-08", tell);
+    await collect();
+    expect(await foundTeachers(store)).toEqual(["EBT"]);
+    vi.stubEnv("BLOCKED_TEACHERS", "EBT");
+    expect(await foundTeachers(store)).toEqual([]);
+    await collect();
+    expect(await store.getMeta("teacher-codes")).not.toContain("EBT");
+    expect(tell).toHaveBeenCalledTimes(1);
+  });
+
+  it("get no notifications any more, and their registration is removed", async () => {
+    const store = new MemoryStore();
+    const send = vi.fn(async () => "sent" as const);
+    const service = { store, send, publicKey: "" } as unknown as PushService;
+    const check = (...entries: SubstitutionEntry[]) =>
+      runPushCheck({
+        store,
+        send,
+        now: NOW,
+        tell: async () => true,
+        loadPlan: async () =>
+          ({ success: true, stale: false, error: null, entries, days: [{ date: "2026-10-09" }] }) as unknown as SubstitutionPayload,
+      });
+    await subscribe(service, request("SMI"), NOW);
+    await check();
+    send.mockClear();
+    vi.stubEnv("BLOCKED_TEACHERS", "SMI");
+    await check(entry({}));
+    expect(send).not.toHaveBeenCalled();
+    expect(await store.listSubscribers()).toEqual([]);
+  });
+
+  it("cannot register, and an existing registration ends at once", async () => {
+    const store = new MemoryStore();
+    const send = vi.fn(async () => "sent" as const);
+    const service = { store, send, publicKey: "" } as unknown as PushService;
+    await subscribe(service, request("SMI"), NOW);
+    vi.stubEnv("BLOCKED_TEACHERS", "SMI");
+    expect(await subscribe(service, request("SMI"), NOW)).toEqual({
+      ok: false,
+      status: 410,
+      error: "Dieses Kürzel ist nicht verfügbar.",
+    });
+    expect(await store.listSubscribers()).toEqual([]);
+    expect((await subscribe(service, request("SVA"), NOW)).ok).toBe(true);
   });
 });

@@ -57,6 +57,8 @@ export default defineConfig({
         SUBSTITUTION_SUPERVISION_URL: `http://127.0.0.1:${FIXTURE_PORT}/aufsicht/subst_`,
         // Notifications with an in-memory store and a fake push service.
         PUSH_STORE: "memory",
+        // Made up: blocked by the operator in the teacher version.
+        BLOCKED_TEACHERS: "ZZZ",
         PUSH_ALLOW_ANY_ENDPOINT: "1",
         PUSH_TEST_NOW,
         VAPID_PUBLIC_KEY: VAPID.publicKey,

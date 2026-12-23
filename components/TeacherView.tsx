@@ -3,7 +3,7 @@ import type { SupervisionState } from "@/hooks/useSupervisions";
 import { breakLabel } from "@/lib/breaks";
 import { formatTimestamp } from "@/lib/format";
 import { SCHOOL_PLAN_FALLBACK_BASE_URL } from "@/lib/school";
-import { teacherCodes, teacherDuty } from "@/lib/teachers";
+import { BLOCKED_TEACHER_TEXT, teacherCodes, teacherDuty } from "@/lib/teachers";
 import type { SubstitutionEntry } from "@/lib/types";
 
 /** On the main page, in place of the class: whose plan this is, and changing it. */
@@ -32,6 +32,40 @@ export function TeacherCard({ teacher, onChange, children }: {
         </button>
       </div>
       {children}
+    </section>
+  );
+}
+
+/** In place of everything about the abbreviation, once the operator blocked it. */
+export function BlockedTeacherCard({ onChange, onSwitchRole }: { onChange: () => void; onSwitchRole: () => void }) {
+  return (
+    <section
+      aria-label="Lehrerversion"
+      className="rounded-[1.75rem] border border-line bg-card p-5 shadow-[0_18px_45px_rgba(18,41,39,0.08)]"
+    >
+      <h2 className="text-lg font-semibold tracking-[-0.03em] text-foreground">{BLOCKED_TEACHER_TEXT}</h2>
+      <p className="mt-2 text-sm leading-6 text-muted">
+        Es wurde für die Lehrerversion gesperrt. Benachrichtigungen dafür kommen keine mehr. Der Plan für die Klassen ist
+        weiter in der Schülerversion zu sehen.
+      </p>
+      <div className="mt-4 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={onChange}
+          aria-haspopup="dialog"
+          className="rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition active:scale-[0.98]"
+        >
+          Anderes Kürzel wählen
+        </button>
+        <button
+          type="button"
+          onClick={onSwitchRole}
+          aria-haspopup="dialog"
+          className="rounded-full border border-line bg-surface px-5 py-3 text-sm font-semibold text-accent-strong transition active:scale-[0.98]"
+        >
+          Zur Schülerversion wechseln
+        </button>
+      </div>
     </section>
   );
 }

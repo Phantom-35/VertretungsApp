@@ -1,6 +1,7 @@
 import type { TellMaintainer } from "@/lib/alert";
 import type { PushStore } from "@/lib/push/store";
-import { isBlockedTeacher, isKnownTeacher, teacherCodes } from "@/lib/teachers";
+import { blockedTeachers } from "@/lib/blocked-teachers";
+import { isKnownTeacher, isNoTeacher, teacherCodes } from "@/lib/teachers";
 import { daysBetween } from "@/lib/time";
 import type { SubstitutionEntry } from "@/lib/types";
 
@@ -20,6 +21,9 @@ type CodeState = {
   untold: string[];
 };
 
+/** No person, or blocked by the operator: never picked up. */
+const isLeftOut = (code: string) => isNoTeacher(code) || blockedTeachers().includes(code);
+
 const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
@@ -38,7 +42,7 @@ function parseState(value: string | null): CodeState {
 
 /** The abbreviations picked up from the plan so far. */
 export async function foundTeachers(store: Pick<PushStore, "getMeta">) {
-  return parseState(await store.getMeta(TEACHER_CODES_META)).added.filter((code) => !isBlockedTeacher(code));
+  return parseState(await store.getMeta(TEACHER_CODES_META)).added.filter((code) => !isLeftOut(code));
 }
 
 /**
@@ -56,16 +60,16 @@ export async function collectTeacherCodes(
   const waiting = Object.fromEntries(
     Object.entries(state.waiting).filter(
       ([code, day]) =>
-        daysBetween(day, today) <= FORGET_AFTER_DAYS && !isKnownTeacher(code) && !isBlockedTeacher(code),
+        daysBetween(day, today) <= FORGET_AFTER_DAYS && !isKnownTeacher(code) && !isLeftOut(code),
     ),
   );
-  const added = state.added.filter((code) => !isKnownTeacher(code) && !isBlockedTeacher(code));
+  const added = state.added.filter((code) => !isKnownTeacher(code) && !isLeftOut(code));
   let untold = state.untold.filter((code) => added.includes(code));
 
   for (const entry of entries) {
     if (!entry.date) continue;
     for (const code of [...teacherCodes(entry.teacher), ...teacherCodes(entry.substitute)]) {
-      if (isKnownTeacher(code) || isBlockedTeacher(code) || added.includes(code)) continue;
+      if (isKnownTeacher(code) || isLeftOut(code) || added.includes(code)) continue;
       const first = waiting[code];
       if (!first) {
         if (Object.keys(waiting).length < MAX_WAITING) waiting[code] = entry.date;
@@ -89,7 +93,7 @@ export async function collectTeacherCodes(
   const saved = await save({ added, waiting, untold }, stored);
   if (untold.length > 0) {
     const sent = await tell(
-      `${untold.length === 1 ? "Neues Kürzel" : "Neue Kürzel"} im Plan: ${untold.join(", ")}. Ab jetzt in der Lehrerversion wählbar. Stimmt eines nicht, in lib/teachers.ts sperren lassen (BLOCKED_TEACHERS).`,
+      `${untold.length === 1 ? "Neues Kürzel" : "Neue Kürzel"} im Plan: ${untold.join(", ")}. Ab jetzt in der Lehrerversion wählbar. Stimmt eines nicht, in Vercel unter BLOCKED_TEACHERS sperren.`,
       "reminder",
     );
     if (sent) {

@@ -585,3 +585,28 @@ test("switching to the teacher version and back moves the notifications", async 
     await service.close();
   }
 });
+
+test("a blocked abbreviation ends the notifications of the device", async ({ page, context }) => {
+  const service = await startFakePushService();
+  try {
+    const phone = createDevice(`${service.url}/blocked`);
+    await useDevice(context, phone);
+    await page.goto("/");
+    await chooseClass(page, "5A");
+    const group = page.getByRole("group", { name: "Benachrichtigungen", exact: true });
+    await group.getByRole("button", { name: "Einschalten" }).click();
+    await expect(group).toContainText("Benachrichtigungen an für 5A");
+
+    await page.evaluate(() => localStorage.setItem("kag:teacher", "ZZZ"));
+    const answer = page.waitForResponse((response) => response.url().endsWith("/api/push/subscribe"));
+    await page.reload();
+    expect((await answer).status()).toBe(410);
+    await expect(group).toHaveCount(0);
+    await page.getByRole("button", { name: /Zur Schülerversion wechseln/ }).click();
+    await page.getByRole("button", { name: "Ja, Schülerversion (5A)" }).click();
+    // Off, and to be switched on again for the class.
+    await expect(group.getByRole("button", { name: "Einschalten" })).toBeVisible();
+  } finally {
+    await service.close();
+  }
+});

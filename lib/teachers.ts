@@ -13,18 +13,21 @@ const KNOWN_TEACHERS = (
   "ROH ROU RTZ RUK SCH SKA SKI SLA SMI SNE SRD STN SUW SVA TRI WAS WIS WOR"
 ).split(" ");
 
-/**
- * Never offered: abbreviations that look like a teacher's but are not (or a
- * wrong one that was picked up from the plan). Add it here to remove it.
- */
-const BLOCKED_TEACHERS = new Set(["EF", "EVA", "AG", "AGS", "ABI", "FREI", "KAG", "OGS", "TEAM"]);
+/** Said by the server and shown in the app for one the operator blocked. */
+export const BLOCKED_TEACHER_TEXT = "Dieses Kürzel ist nicht verfügbar.";
 
-export const isBlockedTeacher = (code: string) => BLOCKED_TEACHERS.has(code);
+/**
+ * Never offered: these look like an abbreviation but are no person. Real ones
+ * are blocked in Vercel instead (see lib/blocked-teachers.ts).
+ */
+const NOT_TEACHERS = new Set(["EF", "EVA", "AG", "AGS", "ABI", "FREI", "KAG", "OGS", "TEAM"]);
+
+export const isNoTeacher = (code: string) => NOT_TEACHERS.has(code);
 export const isKnownTeacher = (code: string) => KNOWN_TEACHERS.includes(code);
 
 /** All abbreviations to choose from, with those found in the plan, sorted. */
 export function teacherChoices(found: readonly string[] = []) {
-  const valid = found.filter((code) => normalizeTeacher(code) === code && !isBlockedTeacher(code));
+  const valid = found.filter((code) => normalizeTeacher(code) === code && !isNoTeacher(code));
   return [...new Set([...KNOWN_TEACHERS, ...valid])].sort((left, right) => left.localeCompare(right, "de-DE"));
 }
 

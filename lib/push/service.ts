@@ -1,6 +1,8 @@
+import { blockedTeachers } from "@/lib/blocked-teachers";
 import { createSender, getVapidConfig, subscriberId, type SendPush } from "@/lib/push/sender";
 import { getPushStore, type PushStore } from "@/lib/push/store";
 import type { SubscribeRequest } from "@/lib/push/validate";
+import { BLOCKED_TEACHER_TEXT } from "@/lib/teachers";
 
 /** Protects the free Redis tier from being filled by scripts. */
 const MAX_SUBSCRIBERS = 5_000;
@@ -29,6 +31,11 @@ export async function subscribe(
   now = Date.now(),
 ): Promise<SubscribeResult> {
   const id = subscriberId(request.subscription.endpoint);
+  if (request.teacher && blockedTeachers().includes(request.teacher)) {
+    await store.deleteSubscriber(id);
+    // "Gone": the app then switches notifications off instead of trying again.
+    return { ok: false, status: 410, error: BLOCKED_TEACHER_TEXT };
+  }
   const existing = await store.getSubscriber(id);
   if (!existing && (await store.countSubscribers()) >= MAX_SUBSCRIBERS) {
     return { ok: false, status: 503, error: "Zu viele Anmeldungen." };

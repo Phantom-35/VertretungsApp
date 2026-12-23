@@ -1,3 +1,4 @@
+import { blockedTeachers } from "@/lib/blocked-teachers";
 import { reportDeliveryProblem, tellMaintainer, type TellMaintainer } from "@/lib/alert";
 import { diffPlan, type PlanState } from "@/lib/push/diff";
 import {
@@ -201,7 +202,10 @@ export async function runPushCheck({
     }
 
     const needsSubscribers = hasChanges || dueSummaries.length > 0;
-    const subscribers = needsSubscribers ? await store.listSubscribers() : [];
+    const blocked = blockedTeachers();
+    const isBlocked = ({ teacher }: Subscriber) => teacher !== undefined && blocked.includes(teacher);
+    const registered = needsSubscribers ? await store.listSubscribers() : [];
+    const subscribers = registered.filter((subscriber) => !isBlocked(subscriber));
     // Load recipients before recording changes. A failed read must leave
     // the previous state for the next run to compare against.
     const planChanged = !previous || !sameState(previous, diff.state);
@@ -211,6 +215,10 @@ export async function runPushCheck({
     // Record before sending to avoid duplicate messages on an interrupted run.
     for (const summary of dueSummaries) {
       await store.setMeta(summary.meta, summary.day);
+    }
+    // Never sent to again; a failed removal is repeated with the next change.
+    for (const subscriber of registered.filter(isBlocked)) {
+      await store.deleteSubscriber(subscriber.id).catch(() => undefined);
     }
     const stats = { notified: 0, failed: 0, expired: 0, summaries: 0 };
 

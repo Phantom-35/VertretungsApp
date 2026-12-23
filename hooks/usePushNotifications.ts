@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isIos, isStandalone } from "@/lib/device";
 import type { NotifyGroup } from "@/lib/notify";
+import { BLOCKED_TEACHER_TEXT } from "@/lib/teachers";
 
 export type PushStatus =
   /** Still finding out. */
@@ -212,7 +213,11 @@ export function usePushNotifications({
       if (result.status === 410 && !cancelled) {
         await subscription.unsubscribe().catch(() => undefined);
         setStatus("off");
-        setMessage("Die Anmeldung war abgelaufen. Bitte Benachrichtigungen neu einschalten.");
+        setMessage(
+          result.data.error === BLOCKED_TEACHER_TEXT
+            ? BLOCKED_TEACHER_TEXT
+            : "Die Anmeldung war abgelaufen. Bitte Benachrichtigungen neu einschalten.",
+        );
       } else if (!result.ok) {
         throw new Error("Push-Einstellungen konnten nicht gespeichert werden.");
       }

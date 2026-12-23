@@ -11,7 +11,7 @@ import { NoticesCard } from "@/components/NoticesCard";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import type { SettingsFocus } from "@/components/SettingsSheet";
 import { ShareButton } from "@/components/ShareButton";
-import { EntryGroups, SupervisionCard, TeacherSourceNote } from "@/components/TeacherView";
+import { BlockedTeacherCard, EntryGroups, SupervisionCard, TeacherSourceNote } from "@/components/TeacherView";
 import { SubstitutionCard } from "@/components/SubstitutionCard";
 import { RoomPlanHeaderButton } from "@/components/RoomText";
 import { SettingsButton, ThemeToggle } from "@/components/ThemeSettings";
@@ -72,6 +72,9 @@ export type DesktopViewProps = {
   selectedClass: string | null | undefined;
   /** Set in the teacher version. */
   teacher: string | null;
+  /** The operator blocked it: nothing about it is shown. */
+  teacherBlocked: boolean;
+  onSwitchRole: () => void;
   supervisions: SupervisionState;
   myClass: string | null | undefined;
   /** Another class than the student's own is only being looked at. */
@@ -139,6 +142,12 @@ export function DesktopView(props: DesktopViewProps) {
         >
           Erneut versuchen
         </button>
+      </div>
+    );
+  } else if (props.teacherBlocked) {
+    content = (
+      <div className="mx-auto w-full max-w-xl">
+        <BlockedTeacherCard onChange={() => props.onOpenSettings()} onSwitchRole={props.onSwitchRole} />
       </div>
     );
   } else if (holidayMode && holiday && selectedClass !== null) {
@@ -220,7 +229,7 @@ function TopBar(props: DesktopViewProps) {
   const extras = (
     <>
       {/* They are about the own class: not repeated while another is looked at. */}
-      {viewingOther && props.myClass ? null : (
+      {(viewingOther && props.myClass) || props.teacherBlocked ? null : (
         <DesktopNotifications
           push={props.push}
           audience={props.notificationAudience}
@@ -277,7 +286,9 @@ function TopBar(props: DesktopViewProps) {
                 KAG Vertretungsplan
               </p>
               <h1 className="min-h-9 text-[2rem] font-semibold leading-tight tracking-[-0.04em] text-foreground">
-                {selectedClass === undefined ? "" : (selectedClass ?? "Klasse wählen")}
+                {selectedClass === undefined
+                  ? ""
+                  : (selectedClass ?? (props.teacherBlocked ? "Kürzel wählen" : "Klasse wählen"))}
               </h1>
             </div>
           </div>
