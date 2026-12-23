@@ -1,6 +1,14 @@
-import * as cheerio from "cheerio";
-import type { Element } from "domhandler";
 import { OPEN_ROOM, OPEN_SUBSTITUTE, getEntryKind } from "@/lib/entries";
+import {
+  findByClass,
+  findElements,
+  getAttribute,
+  hasClass,
+  parseHtml,
+  textOf,
+  type HtmlElement,
+  type HtmlNode,
+} from "@/lib/html";
 import { schoolLocalToIso } from "@/lib/time";
 import type { PageMetadata, ParsedPage, SubstitutionEntry } from "@/lib/types";
 
@@ -84,16 +92,25 @@ function parseGermanDate(value: string) {
   return `${yearText}-${pad(Number(monthText))}-${pad(Number(dayText))}`;
 }
 
-function extractTitle($: cheerio.CheerioAPI) {
-  const title = normalizeWhitespace($(".mon_title").first().text());
+/** A cell's text; a line break ("SWI<br>TU3") separates words like a space. */
+function cellText(cell: HtmlElement) {
+  return normalizeWhitespace(textOf(cell, " "));
+}
+
+function bodyText(page: HtmlNode) {
+  return findElements(page, "body").map((body) => textOf(body)).join("");
+}
+
+function extractTitle(page: HtmlNode) {
+  const titleElement = findByClass(page, "mon_title");
+  const title = titleElement ? normalizeWhitespace(textOf(titleElement)) : "";
   if (title) {
     return title;
   }
 
   // Fallback for layouts without the CSS class: the line with date and page.
   return (
-    $("body")
-      .text()
+    bodyText(page)
       .split(/\r?\n/)
       .map((line) => normalizeWhitespace(line))
       .find((line) => /\d{1,2}\.\d{1,2}\.\d{4}/.test(line) && /Seite\s+\d+/i.test(line)) ??
@@ -102,72 +119,70 @@ function extractTitle($: cheerio.CheerioAPI) {
 }
 
 /** `<meta http-equiv="refresh" content="10; URL=subst_002.htm">` -> 2 */
-function extractNextPage($: cheerio.CheerioAPI) {
-  const content =
-    $("meta")
-      .filter((_, element) => $(element).attr("http-equiv")?.toLowerCase() === "refresh")
-      .attr("content") ?? "";
+function extractNextPage(page: HtmlNode) {
+  const refresh = findElements(page, "meta").find(
+    (element) => getAttribute(element, "http-equiv")?.toLowerCase() === "refresh",
+  );
+  const content = (refresh && getAttribute(refresh, "content")) ?? "";
   const match = content.match(/subst_(\d+)\.htm/i);
   return match ? Number(match[1]) : null;
 }
 
 /** Rows of the "Nachrichten zum Tag" table. */
-function extractNotices($: cheerio.CheerioAPI) {
-  return $("table.info tr")
-    .toArray()
+function extractNotices(page: HtmlNode) {
+  const infoTables = findElements(page, "table").filter((table) => hasClass(table, "info"));
+  // A Set, because a row of a nested table is found from both tables.
+  const rows = new Set(infoTables.flatMap((table) => findElements(table, "tr")));
+
+  return Array.from(rows)
     .map((row) =>
-      $(row)
-        .find("td")
-        .toArray()
-        .map((cell) => {
+      findElements(row, "td")
+        .map((cell) =>
           // "<b>Revision</b><br>09:20 Mathe": the lines of a notice stay apart.
-          $(cell).find("br").replaceWith("\n");
-          return $(cell)
-            .text()
+          textOf(cell, "\n")
             .split("\n")
             .map(normalizeWhitespace)
             .filter(Boolean)
-            .join(" · ");
-        })
+            .join(" · "),
+        )
         .filter(Boolean)
         .join(" – "),
     )
     .filter(Boolean);
 }
 
-function extractMetadata($: cheerio.CheerioAPI, pageNumber: number): PageMetadata {
+function extractMetadata(page: HtmlNode, pageNumber: number): PageMetadata {
   // e.g. "8.10.2026 Donnerstag, Woche A (Seite 1 / 3)". The page counter
   // restarts for every day.
-  const title = extractTitle($);
+  const title = extractTitle(page);
   const dateMatch = title.match(/(\d{1,2}\.\d{1,2}\.\d{4})(?:\s+([A-Za-zÄÖÜäöüß]+))?/);
   const weekMatch = title.match(/Woche\s+[A-Z]\b/i);
   const pageMatch = title.match(/Seite\s+(\d+)\s*\/\s*(\d+)/i);
-  const sourceMatch = $("body")
-    .text()
-    .match(/Stand:\s*(\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2})/);
+  const sourceMatch = bodyText(page).match(
+    /Stand:\s*(\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2})/,
+  );
 
   return {
     pageNumber,
     pageOfDay: pageMatch ? Number(pageMatch[1]) : null,
     pagesOfDay: pageMatch ? Number(pageMatch[2]) : null,
-    nextPage: extractNextPage($),
+    nextPage: extractNextPage(page),
     date: dateMatch ? parseGermanDate(dateMatch[1]) : null,
     dayLabel: dateMatch?.[2] ?? null,
     weekLabel: weekMatch ? weekMatch[0] : null,
     sourceUpdatedAt: sourceMatch ? parseGermanDateTime(sourceMatch[1]) : null,
-    notices: extractNotices($),
+    notices: extractNotices(page),
   };
 }
 
-function getHeaderMap($: cheerio.CheerioAPI, table: cheerio.Cheerio<Element>) {
-  const rows = table.find("tr").toArray();
+function getHeaderMap(table: HtmlElement) {
+  const rows = findElements(table, "tr");
 
   for (let index = 0; index < rows.length; index += 1) {
     // Keep empty cells so that column indices stay aligned with the data rows.
-    const cells = $(rows[index])
-      .find("th, td")
-      .toArray()
-      .map((cell) => normalizeHeader($(cell).text()));
+    const cells = findElements(rows[index], "th", "td").map((cell) =>
+      normalizeHeader(cellText(cell)),
+    );
 
     if (
       cells.filter(Boolean).length >= 4 &&
@@ -212,24 +227,21 @@ function buildEntryId(entry: Omit<SubstitutionEntry, "id">) {
  * header detection, so that the parse result can be cross-checked.
  */
 /** A data row's cells as the self-check compares them ("???" stays, see OPEN_SUBSTITUTE). */
-function cellTexts($: cheerio.CheerioAPI, rowElement: Element) {
-  return $(rowElement)
-    .find("td")
-    .toArray()
-    .map((cell) => {
-      const text = normalizeWhitespace($(cell).text());
-      return text === "???" ? text : normalizeCell(text);
-    });
+function cellTexts(rowElement: HtmlElement) {
+  return findElements(rowElement, "td").map((cell) => {
+    const text = cellText(cell);
+    return text === "???" ? text : normalizeCell(text);
+  });
 }
 
-function countDataRows($: cheerio.CheerioAPI) {
+function countDataRows(page: HtmlNode) {
   const rows = new Set<string>();
 
-  $("table")
-    .not(".info, .mon_head")
-    .find("tr")
-    .each((_, rowElement) => {
-      const cells = cellTexts($, rowElement);
+  findElements(page, "table")
+    .filter((table) => !hasClass(table, "info") && !hasClass(table, "mon_head"))
+    .flatMap((table) => findElements(table, "tr"))
+    .forEach((rowElement) => {
+      const cells = cellTexts(rowElement);
       const isHeader =
         normalizeHeader(cells[0] ?? "").startsWith("klasse") &&
         normalizeHeader(cells[1] ?? "") === "stunde";
@@ -246,18 +258,15 @@ function countDataRows($: cheerio.CheerioAPI) {
 }
 
 export function parseSubstitutionPage(html: string, pageNumber: number): ParsedPage {
-  const $ = cheerio.load(html);
-  const meta = extractMetadata($, pageNumber);
-  // A line break in a cell ("SWI<br>TU3") separates words like a space.
-  $("br").replaceWith(" ");
+  const page = parseHtml(html);
+  const meta = extractMetadata(page, pageNumber);
   const parsedEntries: SubstitutionEntry[] = [];
   let headerFound = false;
   const unknownColumns = new Set<string>();
   const readRows = new Set<string>();
 
-  $("table").each((_, tableElement) => {
-    const table = $(tableElement);
-    const header = getHeaderMap($, table);
+  findElements(page, "table").forEach((table) => {
+    const header = getHeaderMap(table);
 
     if (!header || header.mapping.size === 0) {
       return;
@@ -266,10 +275,10 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
     headerFound = true;
     header.unknownColumns.forEach((column) => unknownColumns.add(column));
 
-    const rows = table.find("tr").toArray().slice(header.headerRowIndex + 1);
+    const rows = findElements(table, "tr").slice(header.headerRowIndex + 1);
 
     rows.forEach((rowElement) => {
-      const cells = $(rowElement).find("td, th").toArray();
+      const cells = findElements(rowElement, "td", "th");
       if (cells.length === 0) {
         return;
       }
@@ -292,7 +301,7 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
           return;
         }
 
-        const value = normalizeWhitespace($(cell).text());
+        const value = cellText(cell);
         // "???" as substitute: nobody found yet, which students should see.
         row[key] = key === "substitute" && value === OPEN_SUBSTITUTE ? value : normalizeCell(value);
         if (key === "room" && value === OPEN_ROOM) {
@@ -352,7 +361,7 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
       // Only full rows, as countDataRows counts them: a note spanning the
       // whole table is read, but must not hide a row that was not. Rows that
       // differ only in an unknown column still count once (one is lost).
-      if (cellTexts($, rowElement).length >= 4) {
+      if (cellTexts(rowElement).length >= 4) {
         readRows.add(buildEntryId(entryBase));
       }
     });
@@ -367,7 +376,7 @@ export function parseSubstitutionPage(html: string, pageNumber: number): ParsedP
     entries: uniqueEntries,
     stats: {
       headerFound,
-      tableRows: countDataRows($),
+      tableRows: countDataRows(page),
       readRows: readRows.size,
       unknownColumns: Array.from(unknownColumns),
     },

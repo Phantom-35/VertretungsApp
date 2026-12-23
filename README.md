@@ -70,7 +70,7 @@ QR-Code zur App, der sich als Aushang drucken lässt.
 | Benachrichtigungen | `lib/push/`, `app/api/push/` | Vergleicht den Plan mit dem letzten Stand und schickt Mitteilungen, siehe unten. |
 | Überwachung | `app/api/health`, `lib/alert.ts` | Meldet Probleme, siehe [Überwachung](#überwachung). |
 
-Technik: Next.js 16 (App Router), React 19, Tailwind CSS 4, Cheerio, `web-push`,
+Technik: Next.js 16 (App Router), React 19, Tailwind CSS 4, parse5, `web-push`,
 Upstash Redis, Vercel (Hosting und Web Analytics).
 
 ## Benachrichtigungen

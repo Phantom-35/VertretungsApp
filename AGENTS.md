@@ -25,7 +25,7 @@ Repository arbeitet. Sie gehen allgemeinen Gewohnheiten vor.
   `main`**. Ein Push ist also sofort ein Release für alle Nutzer.
 - Impressum/Datenschutz liegen auf einer **separaten** Website
   (https://support-vertretung-kag.vercel.app, eigenes Repository); die App verlinkt nur.
-- Stack: Next.js 16 (App Router), React 19, Tailwind v4, Cheerio (Scraper), `web-push`,
+- Stack: Next.js 16 (App Router), React 19, Tailwind v4, parse5 (Scraper), `web-push`,
   Upstash Redis (Push-Anmeldungen, Plan-Stand), Vercel Web Analytics.
 - Hintergrund-Prüfung: cron-job.org ruft alle 10 Minuten `POST /api/push/check` mit
   `Authorization: Bearer <CRON_SECRET>` auf (21–6 Uhr Ruhezeit). `GET /api/health` meldet
