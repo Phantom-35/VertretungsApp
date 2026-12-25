@@ -14,6 +14,7 @@ import { openRoomPlan } from "@/hooks/useRoomPlan";
 import { NEXT_DAY_HOURS, useSettings, type TextSize } from "@/hooks/useSettings";
 import { isStandalone } from "@/lib/device";
 import { SCHOOL_CLASSES } from "@/lib/entries";
+import { IMPRESSUM_URL, PRIVACY_URL, SUPPORT_URL, UNOFFICIAL_NOTE } from "@/lib/legal";
 import { NOTIFY_GROUP_LABELS, NOTIFY_GROUPS } from "@/lib/notify";
 import { resetDevice } from "@/lib/reset";
 import { lockPageScroll } from "@/lib/scroll-lock";
@@ -67,11 +68,9 @@ const textSizeOptions: { value: TextSize; label: string }[] = [
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? null;
 const BUILD = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null;
 
-/** Support website with the legal pages; the addresses can be changed on Vercel. */
-const SUPPORT_URL = "https://support-vertretung-kag.vercel.app";
 const LEGAL_LINKS = [
-  { label: "Impressum", url: process.env.NEXT_PUBLIC_IMPRESSUM_URL?.trim() || `${SUPPORT_URL}/impressum` },
-  { label: "Datenschutz", url: process.env.NEXT_PUBLIC_DATENSCHUTZ_URL?.trim() || `${SUPPORT_URL}/datenschutz` },
+  { label: "Impressum", url: IMPRESSUM_URL },
+  { label: "Datenschutz", url: PRIVACY_URL },
 ];
 
 /** The iOS curve (see --ease-ios in app/globals.css) and the durations used with it. */
@@ -817,8 +816,9 @@ export function SettingsSheet({
           <>
             <div className="space-y-3">
               <p className="text-xs leading-5 text-muted">
-                Die Daten stammen vom Vertretungsplan der Schule. Deine Einstellungen werden nur auf
-                diesem Gerät gespeichert. Gezählt werden nur anonyme Aufrufe, ohne Cookies.
+                {UNOFFICIAL_NOTE} Die Daten stammen vom Vertretungsplan der Schule. Deine Einstellungen werden
+                auf diesem Gerät gespeichert; schaltest du Benachrichtigungen ein, liegt deine Auswahl auch auf dem
+                Server. Gezählt werden nur anonyme Aufrufe, ohne Cookies.
               </p>
               <button
                 type="button"

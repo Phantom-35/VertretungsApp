@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppQrCode, ShareSteps } from "@/components/AppQrCode";
+import { UNOFFICIAL_NOTE } from "@/lib/legal";
 
 export const metadata: Metadata = {
   title: "App weitergeben · KAG Vertretungsplan",
@@ -28,6 +29,7 @@ export default function SharePage() {
         </p>
         <AppQrCode />
         <ShareSteps />
+        <p className="mt-4 text-center text-xs text-muted print:mt-10 print:text-base print:text-black">{UNOFFICIAL_NOTE}</p>
       </section>
     </main>
   );

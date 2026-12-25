@@ -496,6 +496,7 @@ test("links the legal pages and offers a QR code to pass the app on", async ({ p
     "href",
     "https://support-vertretung-kag.vercel.app/datenschutz",
   );
+  await expect(dialog).toContainText("Inoffiziell, kein Angebot der Schule.");
   await dialog.getByRole("button", { name: "Zurück zu den Einstellungen" }).click();
 
   // The code is a page of the settings: no page load, back to the settings.
@@ -853,6 +854,8 @@ test("help and contact: a message to click through, sent with the device details
   await dialog.locator("label").filter({ hasText: /Frage/ }).click();
   await dialog.getByRole("textbox", { name: "Kurz beschreiben" }).fill("Gibt es die App auch für Lehrer?");
   await dialog.getByRole("checkbox", { name: /Geräte-Angaben mitschicken/ }).uncheck();
+  await expect(dialog.getByText("ntfy.sh (USA)")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Datenschutz" })).toHaveAttribute("href", /#hilfe-kontakt$/);
   await dialog.getByRole("button", { name: "Senden" }).click();
   await expect(dialog.getByRole("status")).toContainText("Danke!");
   const question = (await received()).at(-1)!.text;

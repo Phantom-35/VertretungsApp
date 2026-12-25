@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { FeedbackRouteHint } from "@/components/LegalHints";
 import { useSettings } from "@/hooks/useSettings";
 import { useWideScreen } from "@/hooks/useWideScreen";
 import { isStandalone } from "@/lib/device";
@@ -324,6 +325,8 @@ export function FeedbackForm(props: FeedbackFormProps) {
               {state.message}
             </p>
           ) : null}
+
+          <FeedbackRouteHint />
 
           <div className="flex flex-wrap items-center gap-2">
             <button
