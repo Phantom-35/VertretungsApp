@@ -633,7 +633,7 @@ export function SubstitutionApp({ initialData, initialDay = null }: Substitution
               <BlockedTeacherCard onChange={() => openSettings()} onSwitchRole={() => setAskRole(true)} />
             ) : teacher ? (
               <TeacherCard teacher={teacher} onChange={() => openSettings()}>
-                <NotificationSettings push={push} schoolClass={teacher} teachers={[]} onOpenSettings={openSettings} />
+                <NotificationSettings push={push} schoolClass={teacher} teachers={[]} teacherVersion onOpenSettings={openSettings} />
               </TeacherCard>
             ) : (
             <ClassSelector

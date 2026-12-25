@@ -31,6 +31,7 @@ import {
 import type { HolidayBreak } from "@/lib/holidays";
 import { entryKey } from "@/lib/seen";
 import { useNewEntryJump } from "@/hooks/usePlanJump";
+import { MinorConsentHint } from "@/components/LegalHints";
 import { buildShareText, classLink, teacherLink } from "@/lib/share";
 import { isLessonOver } from "@/lib/time";
 import type { PlanDay, SubstitutionEntry, SubstitutionPayload } from "@/lib/types";
@@ -233,6 +234,7 @@ function TopBar(props: DesktopViewProps) {
         <DesktopNotifications
           push={props.push}
           audience={props.notificationAudience}
+          teacherVersion={Boolean(props.teacher)}
           onOpenSettings={props.onOpenSettings}
         />
       )}
@@ -410,10 +412,12 @@ function TopBar(props: DesktopViewProps) {
 function DesktopNotifications({
   push,
   audience,
+  teacherVersion,
   onOpenSettings,
 }: {
   push: PushControls;
   audience: string | null;
+  teacherVersion: boolean;
   onOpenSettings: (focus?: SettingsFocus) => void;
 }) {
   const { status, busy, message, enable } = push;
@@ -487,7 +491,10 @@ function DesktopNotifications({
       >
         <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       </svg>
-      <p className="text-sm text-muted">{text}</p>
+      <div>
+        <p className="text-sm text-muted">{text}</p>
+        {status === "off" && audience && !teacherVersion ? <MinorConsentHint /> : null}
+      </div>
       {action}
       <FadingStatus message={message} className="text-sm" />
     </div>

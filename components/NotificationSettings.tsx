@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FadingStatus } from "@/components/FadingStatus";
 import { InstallGuide } from "@/components/InstallGuide";
+import { MinorConsentHint } from "@/components/LegalHints";
 import type { PushControls } from "@/hooks/usePushNotifications";
 import { useSettings } from "@/hooks/useSettings";
 import { currentBrowser, isStandalone } from "@/lib/device";
@@ -25,6 +26,8 @@ type NotificationSettingsProps = {
   schoolClass: string | null | undefined;
   /** Upper school course filter of that class; empty means all courses. */
   teachers: readonly string[];
+  /** `schoolClass` is a teacher's abbreviation (none while it is blocked). */
+  teacherVersion?: boolean;
   /** Opens the settings at the notifications or at the daily overviews. */
   onOpenSettings: (focus: "notifications" | "summaries") => void;
 };
@@ -33,7 +36,13 @@ const buttonClass =
   "tap-target shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 disabled:opacity-60";
 
 /** Push notifications for the student's own class, part of the class card. */
-export function NotificationSettings({ push, schoolClass, teachers, onOpenSettings }: NotificationSettingsProps) {
+export function NotificationSettings({
+  push,
+  schoolClass,
+  teachers,
+  teacherVersion = false,
+  onOpenSettings,
+}: NotificationSettingsProps) {
   const { status, busy, message, enable } = push;
   const [showInstall, setShowInstall] = useState(false);
   // Just switched on here: the daily overviews are offered once (they are
@@ -185,6 +194,7 @@ export function NotificationSettings({ push, schoolClass, teachers, onOpenSettin
             Benachrichtigungen
           </p>
           <p className="mt-1 text-sm leading-5 text-foreground">{description}</p>
+          {status === "off" && audience && !teacherVersion ? <MinorConsentHint className="mt-1" /> : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-col items-end gap-2">{actions}</div> : null}
       </div>
@@ -212,10 +222,7 @@ export function NotificationControls({
   schoolClass,
   teachers,
   teacherVersion = false,
-}: Pick<NotificationSettingsProps, "push" | "schoolClass" | "teachers"> & {
-  /** `schoolClass` is a teacher's abbreviation (none while it is blocked). */
-  teacherVersion?: boolean;
-}) {
+}: Pick<NotificationSettingsProps, "push" | "schoolClass" | "teachers" | "teacherVersion">) {
   const { status, busy, message, enable, disable, sendTest, retry } = push;
   if (status === "checking" || status === "unavailable") {
     return null;
@@ -288,6 +295,7 @@ export function NotificationControls({
         <p className="min-w-[10rem] flex-1 text-sm leading-5 text-foreground">{text}</p>
         {actions ? <div className="flex shrink-0 gap-2">{actions}</div> : null}
       </div>
+      {status === "off" && audience && !teacherVersion ? <MinorConsentHint className="mt-2" /> : null}
       <FadingStatus message={message} className="pt-2" />
     </div>
   );

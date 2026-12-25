@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FadingStatus } from "@/components/FadingStatus";
 import { InstallGuide } from "@/components/InstallGuide";
+import { MinorConsentHint } from "@/components/LegalHints";
 import { SummarySwitches } from "@/components/SummarySwitches";
 import { TeacherChooser } from "@/components/TeacherFilter";
 import type { PushControls } from "@/hooks/usePushNotifications";
 import { cachedBrowser, freshStartAfterInstall, isStandalone } from "@/lib/device";
 import { SCHOOL_CLASSES, isCourseClass } from "@/lib/entries";
+import { UNOFFICIAL_NOTE } from "@/lib/legal";
 
 type OnboardingProps = {
   myClass: string | null;
@@ -66,7 +68,11 @@ const iconProps = {
   strokeLinejoin: "round" as const,
 };
 
-function NotificationStep({ push, myClass }: { push: PushControls; myClass: string | null }) {
+function NotificationStep({ push, myClass, teacherVersion }: {
+  push: PushControls;
+  myClass: string | null;
+  teacherVersion: boolean;
+}) {
   const { status, busy, message, enable, retry } = push;
 
   let content: ReactNode;
@@ -86,14 +92,17 @@ function NotificationStep({ push, myClass }: { push: PushControls; myClass: stri
       break;
     case "off":
       content = (
-        <button
-          type="button"
-          onClick={() => void enable()}
-          disabled={busy || !myClass}
-          className={primaryButton}
-        >
-          {busy ? "Wird eingeschaltet …" : "Benachrichtigungen einschalten"}
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => void enable()}
+            disabled={busy || !myClass}
+            className={primaryButton}
+          >
+            {busy ? "Wird eingeschaltet …" : "Benachrichtigungen einschalten"}
+          </button>
+          {teacherVersion ? null : <MinorConsentHint className="text-center" />}
+        </>
       );
       break;
     case "install":
@@ -254,6 +263,7 @@ export function Onboarding({
                 Der Vertretungsplan des KAG – übersichtlich auf dem Handy, nur mit dem, was dich
                 betrifft.
               </p>
+              <p className="mt-2 text-xs leading-5 text-muted">{UNOFFICIAL_NOTE}</p>
               <ul className="mt-8 space-y-5">
                 <Feature
                   title="Immer aktuell"
@@ -480,7 +490,7 @@ export function Onboarding({
                   : "Lege zuerst deine Klasse fest, dann kannst du Benachrichtigungen einschalten."}
               </p>
               <div className="mt-8">
-                <NotificationStep push={push} myClass={myClass} />
+                <NotificationStep push={push} myClass={myClass} teacherVersion={Boolean(teacher)} />
               </div>
             </div>
             <div className="mt-8">
